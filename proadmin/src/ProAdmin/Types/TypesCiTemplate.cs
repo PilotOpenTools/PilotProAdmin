@@ -117,7 +117,8 @@ public static class TypesCiTemplate
             if d.get("isService") or (d.get("kind") or "User") != "User":
                 return False
             # Как клиент: атрибут корневого элемента, значения через запятую, с учётом регистра; битый XML - пусто.
-            cfg = d.get("configuration") or ""
+            # На сервере вместо ссылок {{...}} стоят Id: в именах бывают &, < и кавычки, ломающие XML репозитория.
+            cfg = PLACEHOLDER.sub("00000000-0000-0000-0000-000000000000", d.get("configuration") or "")
             try:
                 value = ET.fromstring(cfg).get("ExcludeFromSearch") if cfg.strip() else None
             except ET.ParseError:

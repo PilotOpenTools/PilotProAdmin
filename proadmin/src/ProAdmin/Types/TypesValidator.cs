@@ -158,6 +158,8 @@ public static partial class TypesValidator
     /// <summary>
     /// ExcludeFromSearch так, как его читает клиент Pilot: атрибут корневого элемента конфигурации (XElement.Parse),
     /// значения через запятую без пробелов по краям, с учётом регистра. Некорректный XML - пустая настройка.
+    /// Клиент получает конфигурацию с Id вместо {{state:имя}} / {{machine:заголовок}}, поэтому ссылки заменяются на Id
+    /// до разбора: в именах бывают &amp;, &lt; и кавычки, с ними XML репозитория не читается.
     /// </summary>
     internal static IReadOnlyList<string> ExcludeFromSearch(string? configuration)
     {
@@ -165,7 +167,8 @@ public static partial class TypesValidator
             return Array.Empty<string>();
         try
         {
-            var value = (string?)System.Xml.Linq.XElement.Parse(configuration).Attribute("ExcludeFromSearch");
+            var onServer = TypesSnapshot.PlaceholderPattern().Replace(configuration, Guid.Empty.ToString());
+            var value = (string?)System.Xml.Linq.XElement.Parse(onServer).Attribute("ExcludeFromSearch");
             return value is null ? Array.Empty<string>() : value.Split(',').Select(x => x.Trim()).ToList();
         }
         catch (System.Xml.XmlException)

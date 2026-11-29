@@ -254,6 +254,9 @@ public class TypesRepoTests
     [InlineData("<Configuration ExcludeFromSearch=\"Annotations\" />", false)]
     [InlineData("<Configuration ExcludeFromSearch=\"annotations\">", false)]
     [InlineData("", false)]
+    [InlineData("<Configuration ExcludeFromSearch=\"annotations\" Machine=\"{{machine:P&ID}}\" />", true)]
+    [InlineData("<Configuration ExcludeFromSearch=\"annotations\" Machine=\"{{machine:Согласование \"КД\"}}\" />", true)]
+    [InlineData("<Configuration ExcludeFromSearch=\"annotations\"><State>{{state:a<b}}</State></Configuration>", true)]
     public void ExcludeFromSearchIsReadLikeTheClient(string configuration, bool excluded)
     {
         Assert.Equal(excluded, TypesValidator.ExcludeFromSearch(configuration).Contains("annotations"));
@@ -280,7 +283,7 @@ public class TypesRepoTests
         Assert.StartsWith("Тип «doc_remark»: дочерний тип «projectfolder»", error);
     }
 
-    public static TheoryData<string> CiScenarios() => new() { "ok", "self-child", "excluded-loop", "searchable-loop", "comment-before-root", "commented-attribute" };
+    public static TheoryData<string> CiScenarios() => new() { "ok", "self-child", "excluded-loop", "searchable-loop", "comment-before-root", "commented-attribute", "placeholder-in-config" };
 
     private static TypesSnapshot CiScenario(string name) => name switch
     {
@@ -306,6 +309,12 @@ public class TypesRepoTests
         "commented-attribute" => WithRemarks(r =>
         {
             r.Types["projectfolder"].Configuration = "<Configuration><!-- ExcludeFromSearch=\"annotations\" --></Configuration>";
+            r.Types["doc_issue"].Children.Add("projectfolder");
+        }),
+        "placeholder-in-config" => WithRemarks(r =>
+        {
+            r.Machines.Add(new MachineDoc { Title = "P&ID" });
+            r.Types["projectfolder"].Configuration = "<Configuration ExcludeFromSearch=\"annotations\" Machine=\"{{machine:P&ID}}\" />";
             r.Types["doc_issue"].Children.Add("projectfolder");
         }),
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
@@ -353,7 +362,7 @@ public class TypesRepoTests
             var actual = Links(output.Split('\n').Where(l => l.StartsWith("ОШИБКА:")).Select(l => l["ОШИБКА: ".Length..]));
             Assert.Equal(expected, actual);
             Assert.Equal(TypesValidator.Validate(repo).Ok ? 0 : 1, p.ExitCode);
-            Assert.Equal(scenario is "self-child" or "excluded-loop" or "comment-before-root", expected.Length > 0);
+            Assert.Equal(scenario is "self-child" or "excluded-loop" or "comment-before-root" or "placeholder-in-config", expected.Length > 0);
         }
         finally
         {
