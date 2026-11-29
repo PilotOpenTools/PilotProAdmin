@@ -30,6 +30,7 @@ public static class TypesCiTemplate
         #!/usr/bin/env python3
         # Проверка репозитория типов Pilot: те же правила, что в админке (ProAdmin TypesValidator).
         import json, os, re, sys
+        import xml.etree.ElementTree as ET
 
         NO_STATE = "<Нет>"
         PLACEHOLDER = re.compile(r"\{\{(state|machine):([^{}]+)\}\}")
@@ -108,7 +109,6 @@ public static class TypesCiTemplate
         # (не служебные, вид User, без ExcludeFromSearch="annotations"). Цикл из незапоминаемых типов
         # (например, системный Task_Folder, дочерний сам себе) роняет клиент со StackOverflow при открытии документа.
         REMARKS_ROOT = "doc_remarksFolder"
-        EXCLUDE = re.compile(r"ExcludeFromSearch\s*=\s*[\"']([^\"']*)[\"']", re.I)
 
         def kids(n):
             return sorted({c for c in (types.get(n, {}).get("children") or []) if c in types})
@@ -116,8 +116,13 @@ public static class TypesCiTemplate
         def remembered(d):
             if d.get("isService") or (d.get("kind") or "User") != "User":
                 return False
-            m = EXCLUDE.search(d.get("configuration") or "")
-            return not (m and "annotations" in m.group(1).lower())
+            # Как клиент: атрибут корневого элемента, значения через запятую, с учётом регистра; битый XML - пусто.
+            cfg = d.get("configuration") or ""
+            try:
+                value = ET.fromstring(cfg).get("ExcludeFromSearch") if cfg.strip() else None
+            except ET.ParseError:
+                value = None
+            return "annotations" not in [x.strip() for x in (value or "").split(",")]
 
         def find_loop(start, allowed):
             prev, queue, seen = {}, [start], {start}

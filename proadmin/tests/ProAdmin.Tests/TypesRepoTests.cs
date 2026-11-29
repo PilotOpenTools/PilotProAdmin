@@ -245,6 +245,141 @@ public class TypesRepoTests
         Assert.Empty(TypesValidator.Validate(repo).Errors);
     }
 
+    [Theory]
+    [InlineData("<Configuration ExcludeFromSearch=\"documents,annotations\" />", true)]
+    [InlineData(" <Configuration ExcludeFromSearch=\" documents , annotations \" />", true)]
+    [InlineData("<!-- ExcludeFromSearch=\"documents\" --><Configuration ExcludeFromSearch=\"annotations\" />", true)]
+    [InlineData("<Configuration><!-- ExcludeFromSearch=\"annotations\" --></Configuration>", false)]
+    [InlineData("<Configuration><Inner ExcludeFromSearch=\"annotations\" /></Configuration>", false)]
+    [InlineData("<Configuration ExcludeFromSearch=\"Annotations\" />", false)]
+    [InlineData("<Configuration ExcludeFromSearch=\"annotations\">", false)]
+    [InlineData("", false)]
+    public void ExcludeFromSearchIsReadLikeTheClient(string configuration, bool excluded)
+    {
+        Assert.Equal(excluded, TypesValidator.ExcludeFromSearch(configuration).Contains("annotations"));
+    }
+
+    [Fact]
+    public void EditorSavesFixOfOneOfTwoExistingLoops()
+    {
+        var repo = WithRemarks(r =>
+        {
+            r.Types["doc_remark"].Children.Add("Task_Folder");
+            r.Types["Report_Folder"] = new TypeDoc { Name = "Report_Folder", Title = "Папка отчётов", Sort = 30, Kind = TypeKind.System, IsService = true, Children = { "Report_Folder" } };
+            r.Types["doc_issue"].Children.Add("Report_Folder");
+        });
+        var before = TypesValidator.ClientRecursionLoops(repo.Types).ToHashSet();
+        Assert.Equal(2, before.Count);
+
+        repo.Types["doc_remark"].Children.Remove("Task_Folder");
+        Assert.Empty(TypesValidator.SaveErrors(TypesValidator.Validate(repo), before));
+
+        repo.Types["doc_remark"].Children.Add("projectfolder");
+        repo.Types["projectfolder"].IsService = true;
+        var error = Assert.Single(TypesValidator.SaveErrors(TypesValidator.Validate(repo), before));
+        Assert.StartsWith("Тип «doc_remark»: дочерний тип «projectfolder»", error);
+    }
+
+    public static TheoryData<string> CiScenarios() => new() { "ok", "self-child", "excluded-loop", "searchable-loop", "comment-before-root", "commented-attribute" };
+
+    private static TypesSnapshot CiScenario(string name) => name switch
+    {
+        "ok" => WithRemarks(r => r.Types["doc_issue"].Children.Add("projectfolder")),
+        "self-child" => WithRemarks(r => r.Types["doc_remark"].Children.Add("Task_Folder")),
+        "excluded-loop" => WithRemarks(r =>
+        {
+            r.Types["a_folder"] = new TypeDoc { Name = "a_folder", Title = "A", Sort = 20, Configuration = "<Configuration ExcludeFromSearch=\"documents, annotations\" />", Children = { "b_folder" } };
+            r.Types["b_folder"] = new TypeDoc { Name = "b_folder", Title = "B", Sort = 21, IsService = true, Children = { "a_folder" } };
+            r.Types["doc_issue"].Children.Add("a_folder");
+        }),
+        "searchable-loop" => WithRemarks(r =>
+        {
+            r.Types["Task_Folder"].Children.Clear();
+            r.Types["Task_Folder"].Children.Add("doc_remark");
+            r.Types["doc_remark"].Children.Add("Task_Folder");
+        }),
+        "comment-before-root" => WithRemarks(r =>
+        {
+            r.Types["projectfolder"].Configuration = "<!-- ExcludeFromSearch=\"documents\" --><Configuration ExcludeFromSearch=\"annotations\" />";
+            r.Types["doc_issue"].Children.Add("projectfolder");
+        }),
+        "commented-attribute" => WithRemarks(r =>
+        {
+            r.Types["projectfolder"].Configuration = "<Configuration><!-- ExcludeFromSearch=\"annotations\" --></Configuration>";
+            r.Types["doc_issue"].Children.Add("projectfolder");
+        }),
+        _ => throw new ArgumentOutOfRangeException(nameof(name)),
+    };
+
+    /// <summary>ci/validate.py из шаблона находит те же опасные связи, что и TypesValidator.</summary>
+    [Theory]
+    [MemberData(nameof(CiScenarios))]
+    public void CiValidatorMatchesTypesValidator(string scenario)
+    {
+        var python = FindPython();
+        if (python is null)
+        {
+            Assert.False(Environment.GetEnvironmentVariable("CI") == "true", "В CI нужен python для проверки ci/validate.py.");
+            Assert.Skip("python не найден: проверка ci/validate.py пропущена.");
+        }
+
+        var repo = CiScenario(scenario);
+        var dir = Directory.CreateTempSubdirectory("types-ci-");
+        try
+        {
+            var files = repo.Render();
+            files[TypesCiTemplate.ValidatorFile] = TypesCiTemplate.Validator;
+            foreach (var (path, text) in files)
+            {
+                var full = Path.Combine(dir.FullName, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                File.WriteAllText(full, text);
+            }
+            var psi = new System.Diagnostics.ProcessStartInfo(python, TypesCiTemplate.ValidatorFile)
+            {
+                WorkingDirectory = dir.FullName, RedirectStandardOutput = true, RedirectStandardError = true,
+                StandardOutputEncoding = System.Text.Encoding.UTF8,
+            };
+            psi.Environment["PYTHONIOENCODING"] = "utf-8";
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            var output = p.StandardOutput.ReadToEnd();
+            var stderr = p.StandardError.ReadToEnd();
+            p.WaitForExit();
+            Assert.True(string.IsNullOrEmpty(stderr), stderr);
+
+            var link = new System.Text.RegularExpressions.Regex("Тип «[^»]+»: (дочерний тип «[^»]+» нельзя добавлять|клиент Pilot)");
+            string[] Links(IEnumerable<string> errors) => errors.Select(e => link.Match(e)).Where(m => m.Success).Select(m => m.Value).Order().ToArray();
+            var expected = Links(TypesValidator.Validate(repo).Errors);
+            var actual = Links(output.Split('\n').Where(l => l.StartsWith("ОШИБКА:")).Select(l => l["ОШИБКА: ".Length..]));
+            Assert.Equal(expected, actual);
+            Assert.Equal(TypesValidator.Validate(repo).Ok ? 0 : 1, p.ExitCode);
+            Assert.Equal(scenario is "self-child" or "excluded-loop" or "comment-before-root", expected.Length > 0);
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+    }
+
+    private static string? FindPython()
+    {
+        foreach (var name in new[] { "python3", "python" })
+        {
+            try
+            {
+                using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(name, "--version")
+                    { RedirectStandardOutput = true, RedirectStandardError = true })!;
+                p.WaitForExit(10_000);
+                if (p.HasExited && p.ExitCode == 0)
+                    return name;
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+            }
+        }
+        return null;
+    }
+
     [Fact]
     public void DeletingMachineUsedByTypeIsAnError()
     {

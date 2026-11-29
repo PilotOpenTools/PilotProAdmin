@@ -95,9 +95,6 @@ public static partial class TypesValidator
     /// <summary>Корень, от которого клиент Pilot собирает типы для поиска по замечаниям.</summary>
     public const string RemarksRoot = "doc_remarksFolder";
 
-    [GeneratedRegex("""ExcludeFromSearch\s*=\s*["']([^"']*)["']""", RegexOptions.IgnoreCase)]
-    private static partial Regex ExcludeFromSearchPattern();
-
     /// <summary>
     /// Клиент Pilot (AnnotationSearchExpressionContext.GetSearchTypesRecursively) при открытии документа обходит дочерние
     /// типы от <see cref="RemarksRoot"/> и запоминает пройденным только пользовательский тип (не служебный, вид User,
@@ -143,12 +140,38 @@ public static partial class TypesValidator
         }
     }
 
+    /// <summary>
+    /// Ошибки, из-за которых редактор не сохраняет правку: все, кроме опасных связей
+    /// (<see cref="ClientRecursionLoops"/>), которые были в ветке до правки. Слияние и запись на сервер
+    /// по-прежнему требуют, чтобы их не осталось совсем.
+    /// </summary>
+    public static List<string> SaveErrors(TypesValidation validation, IReadOnlySet<string> loopsBefore) =>
+        validation.Errors.Where(e => !loopsBefore.Contains(e)).ToList();
+
     private static bool RememberedByRemarksSearch(TypeDoc t)
     {
         if (t.IsService || t.Kind != Ascon.Pilot.DataClasses.TypeKind.User)
             return false;
-        var excluded = ExcludeFromSearchPattern().Match(t.Configuration ?? "");
-        return !(excluded.Success && excluded.Groups[1].Value.Contains("annotations", StringComparison.OrdinalIgnoreCase));
+        return !ExcludeFromSearch(t.Configuration).Contains("annotations", StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// ExcludeFromSearch так, как его читает клиент Pilot: атрибут корневого элемента конфигурации (XElement.Parse),
+    /// значения через запятую без пробелов по краям, с учётом регистра. Некорректный XML - пустая настройка.
+    /// </summary>
+    internal static IReadOnlyList<string> ExcludeFromSearch(string? configuration)
+    {
+        if (string.IsNullOrWhiteSpace(configuration))
+            return Array.Empty<string>();
+        try
+        {
+            var value = (string?)System.Xml.Linq.XElement.Parse(configuration).Attribute("ExcludeFromSearch");
+            return value is null ? Array.Empty<string>() : value.Split(',').Select(x => x.Trim()).ToList();
+        }
+        catch (System.Xml.XmlException)
+        {
+            return Array.Empty<string>();
+        }
     }
 
     private static List<string>? FindLoop(string start, HashSet<string> allowed, Func<string, IEnumerable<string>> children)
