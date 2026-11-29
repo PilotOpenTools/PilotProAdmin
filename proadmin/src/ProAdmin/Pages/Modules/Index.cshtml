@@ -30,6 +30,7 @@
 </div>
 <div class="catalog-tools">
     @await Html.PartialAsync("_ActiveWork", Model.IsServer ? "servermodules" : "modules")
+    @await Html.PartialAsync("_CodeSearch", Model.IsServer ? "servermodules" : "modules")
     <details class="catalog-guide">
         <summary>Как выкладываются модули</summary>
         <p class="muted">

@@ -703,6 +703,19 @@ details.aw > summary { padding-block: 8px; cursor: pointer; font-weight: 650; }
 .aw-branch.branch-test { border-color: var(--env-test); color: var(--env-test); }
 .aw-branch.branch-hotfix { border-color: var(--error); color: var(--error); border-style: dashed; }
 
+/* Поиск по коду (вкладки разделов и /CodeSearch) */
+.cs-query { flex: 1 1 320px; }
+.cs-query input { width: 100%; }
+.cs-repo { padding: 10px 0; border-top: 1px solid var(--border); }
+.cs-repo-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+.cs-file { margin: 8px 0 0 12px; }
+.cs-path { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+.cs-snippet { margin: 4px 0 0; padding: 6px 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px;
+    font-size: 12.5px; line-height: 1.5; overflow-x: auto; white-space: pre; }
+.cs-ln { display: inline-block; min-width: 4ch; margin-right: 12px; text-align: right; color: var(--muted); text-decoration: none; user-select: none; }
+.cs-ln:hover { text-decoration: underline; }
+.cs-snippet mark { background: var(--warn-soft); color: var(--warn); outline: 1px solid var(--warn); border-radius: 2px; }
+
 /* ---------- Модуль: что в работе с последнего релиза ---------- */
 .work-flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin-top: 8px; }
 .work-col { padding: 0 12px; border-left: 1px dashed var(--border); min-width: 0; }

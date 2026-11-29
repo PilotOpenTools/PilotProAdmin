@@ -144,6 +144,7 @@ builder.Services.AddSingleton<ProAdmin.Compare.CompareService>();
 builder.Services.AddSingleton<ProAdmin.Types.TypesStore>();
 builder.Services.AddSingleton<ProAdmin.Types.TypesJobRunner>();
 builder.Services.AddSingleton<ProAdmin.ActiveWork.ActiveWorkService>();
+builder.Services.AddSingleton<ProAdmin.CodeSearch.CodeSearchService>();
 builder.Services.AddHostedService<SessionCleanupService>();
 
 // X-Forwarded-* принимаются только по явному App__TrustForwardedHeaders: иначе клиент подделает адрес и схему.

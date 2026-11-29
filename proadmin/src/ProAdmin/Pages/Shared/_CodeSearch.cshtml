@@ -1,0 +1,30 @@
+@model string
+@* Блок «Поиск по коду» на вкладке раздела. Model - area (automations | reports | modules | servermodules | types). Результат подгружается из /CodeSearch. *@
+<details class="aw cs" data-search-area="@Model">
+    <summary>Поиск по коду</summary>
+    <form class="aw-controls cs-controls">
+        <label class="aw-field cs-query">
+            <span class="muted small">Текст</span>
+            <input type="search" name="q" maxlength="200" placeholder="Что искать в репозиториях GitLab" />
+        </label>
+        <label class="aw-field">
+            <span class="muted small">Где</span>
+            <select name="area">
+                <option value="@Model" selected>В этом разделе</option>
+                <option value="all">Во всех разделах</option>
+            </select>
+        </label>
+        <label class="aw-field">
+            <span class="muted small">Ветка</span>
+            <select name="ref">
+                <option value="">По умолчанию</option>
+                <option value="dev">Тест - dev</option>
+                <option value="main">Прод - main</option>
+            </select>
+        </label>
+        <button type="submit" class="btn btn-sm">Найти</button>
+        <a class="btn btn-sm cs-open" href="/CodeSearch?area=@Model" target="_blank" rel="noopener" title="Открыть поиск отдельной страницей">Открыть отдельно</a>
+    </form>
+    <div class="aw-body cs-body"></div>
+</details>
+<script src="~/js/code-search.js" asp-append-version="true" defer></script>
