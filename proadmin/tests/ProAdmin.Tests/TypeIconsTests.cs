@@ -28,6 +28,15 @@ public class TypeIconsTests
     }
 
     [Fact]
+    public void Normalize_AcceptsSvgWithLongPreamble()
+    {
+        // Редакторы кладут перед корнем комментарии и DOCTYPE - длиннее пары килобайт тоже.
+        var icon = B64("<?xml version=\"1.0\"?><!--" + new string('x', 4000) + "--><svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+        Assert.StartsWith("data:image/svg+xml;base64,", TypeIcons.DataUri(icon));
+        Assert.Equal(icon, TypeIcons.Normalize(icon));
+    }
+
+    [Fact]
     public void Normalize_RejectsBadIcons()
     {
         Assert.Throws<TypesFormatException>(() => TypeIcons.Normalize("###"));

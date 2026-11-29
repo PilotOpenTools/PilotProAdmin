@@ -30,8 +30,8 @@ public static class TypeIcons
             return "image/jpeg";
         if (bytes.Length >= 4 && bytes[0] == 0 && bytes[1] == 0 && bytes[2] == 1 && bytes[3] == 0)
             return "image/x-icon";
-        var head = Encoding.UTF8.GetString(bytes, 0, Math.Min(bytes.Length, 2048));
-        return head.Contains("<svg", StringComparison.OrdinalIgnoreCase) ? "image/svg+xml" : null;
+        // Ищем по всему файлу: перед корнем бывают длинные комментарии и DOCTYPE графических редакторов.
+        return Encoding.UTF8.GetString(bytes).Contains("<svg", StringComparison.OrdinalIgnoreCase) ? "image/svg+xml" : null;
     }
 
     /// <summary>Нормализовать иконку из формы: пусто - null; иначе проверить base64, размер и формат.</summary>

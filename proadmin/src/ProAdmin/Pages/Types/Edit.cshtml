@@ -45,7 +45,8 @@
                     <p class="muted small">В этой ветке ещё нет иконок - загрузите с диска.</p>
                 }
                 <div class="btn-row">
-                    <label class="btn btn-sm">Загрузить с диска<input type="file" accept=".svg,.png,image/svg+xml,image/png" hidden data-icon-file /></label>
+                    <button type="button" class="btn btn-sm" data-icon-upload>Загрузить с диска</button>
+                    <input type="file" accept=".svg,.png,image/svg+xml,image/png" hidden data-icon-file />
                     <button type="button" class="btn btn-sm btn-ghost" data-icon-clear>Без иконки</button>
                 </div>
                 <small class="muted">В списке - иконки других @(Model.Kind == "state" ? "состояний" : "типов") (в подсказке - где используется). SVG или PNG до @(ProAdmin.Types.TypeIcons.MaxBytes / 1024) КБ.</small>
@@ -152,8 +153,8 @@
                 {
                     var r = Model.Form.Transitions[i];
                     <tr>
-                        <td><div class="state-select"><img class="type-icon" alt="" data-state-icon src="@(icons.GetValueOrDefault(r.From ?? ""))" hidden="@(!icons.ContainsKey(r.From ?? ""))" /><select name="Form.Transitions[@i].From" data-state>@foreach (var s in Model.StateNames) { <option value="@s" selected="@(s == r.From)">@Model.StateLabel(s)</option> }</select></div></td>
-                        <td><div class="state-select"><img class="type-icon" alt="" data-state-icon src="@(icons.GetValueOrDefault(r.To ?? ""))" hidden="@(!icons.ContainsKey(r.To ?? ""))" /><select name="Form.Transitions[@i].To" data-state><option value="">-</option>@foreach (var s in Model.StateNames) { <option value="@s" selected="@(s == r.To)">@Model.StateLabel(s)</option> }</select></div></td>
+                        <td><div class="state-select"><img class="type-icon" alt="" data-state-icon src="@(icons.GetValueOrDefault(r.From ?? ""))" hidden="@(!icons.ContainsKey(r.From ?? ""))" /><select name="Form.Transitions[@i].From" data-state>@foreach (var s in Model.StateOptions(r.From)) { <option value="@s" selected="@(s == r.From)">@Model.StateLabel(s)</option> }</select></div></td>
+                        <td><div class="state-select"><img class="type-icon" alt="" data-state-icon src="@(icons.GetValueOrDefault(r.To ?? ""))" hidden="@(!icons.ContainsKey(r.To ?? ""))" /><select name="Form.Transitions[@i].To" data-state><option value="">-</option>@foreach (var s in Model.StateOptions(r.To)) { <option value="@s" selected="@(s == r.To)">@Model.StateLabel(s)</option> }</select></div></td>
                         <td><input name="Form.Transitions[@i].DisplayName" value="@r.DisplayName" /></td>
                         <td><input name="Form.Transitions[@i].Positions" value="@r.Positions" /></td>
                         <td><button type="button" class="btn btn-sm btn-ghost" data-remove-row>Убрать</button></td>
@@ -390,6 +391,7 @@
         document.addEventListener('keydown', e => { if (e.key === 'Escape') show(false); });
         picker.querySelectorAll('[data-icon]').forEach(c => c.addEventListener('click', () => set(c.dataset.icon, c.querySelector('img').src)));
         picker.querySelector('[data-icon-clear]').addEventListener('click', () => set(''));
+        picker.querySelector('[data-icon-upload]').addEventListener('click', () => picker.querySelector('[data-icon-file]').click());
         picker.querySelector('[data-icon-file]').addEventListener('change', e => {
             const file = e.target.files[0];
             e.target.value = '';

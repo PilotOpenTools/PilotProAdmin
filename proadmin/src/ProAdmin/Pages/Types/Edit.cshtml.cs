@@ -127,12 +127,22 @@ public class EditModel(PilotGateway pilot) : AppPageModel
         .Select(s => (s.Name, Uri: TypeIcons.DataUri(s.Icon))).Where(x => x.Uri is not null)
         .ToDictionary(x => x.Name, x => x.Uri!) ?? new();
 
-    /// <summary>Подпись состояния в списках: заголовок и имя.</summary>
-    public string StateLabel(string name) =>
-        Snapshot?.States.GetValueOrDefault(name)?.Title is { Length: > 0 } title && title != name ? $"{title} ({name})" : name;
+    /// <summary>Подпись состояния в списках: заголовок и имя; удалённое или отсутствующее в ветке помечается.</summary>
+    public string StateLabel(string name)
+    {
+        var label = Snapshot?.States.GetValueOrDefault(name)?.Title is { Length: > 0 } title && title != name ? $"{title} ({name})" : name;
+        return StateNames.Contains(name) ? label : $"{label} - удалено или нет в ветке";
+    }
 
     public IEnumerable<string> StateNames => (Snapshot?.States.Values.Where(s => !s.IsDeleted).Select(s => s.Name) ?? Enumerable.Empty<string>())
         .Prepend(TypesSnapshot.NoState);
+
+    /// <summary>
+    /// Варианты списка перехода: действующие состояния и текущее значение, даже если его среди них нет, -
+    /// иначе браузер молча отправит первый вариант и перепишет переход.
+    /// </summary>
+    public IEnumerable<string> StateOptions(string? current) =>
+        string.IsNullOrEmpty(current) || StateNames.Contains(current) ? StateNames : StateNames.Append(current);
 
     public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
@@ -471,11 +481,11 @@ public class EditModel(PilotGateway pilot) : AppPageModel
 
     private static string? Text(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
 
-    /// <summary>Иконка из формы: прежняя сохраняется как есть, новая (выбранная или загруженная) проверяется.</summary>
+    /// <summary>Иконка из формы: прежняя и уже используемая в ветке (из галереи) сохраняется как есть, новая проверяется.</summary>
     private string? FormIcon(string? existing)
     {
         var icon = string.IsNullOrWhiteSpace(Form.Icon) ? null : Form.Icon.Trim();
-        return icon == existing ? existing : TypeIcons.Normalize(icon);
+        return icon == existing || IconGallery.Any(g => g.Icon == icon) ? icon : TypeIcons.Normalize(icon);
     }
 
     /// <summary>Иконки, уже используемые в типах (или состояниях) этой ветки, - для выбора без загрузки с диска.</summary>
