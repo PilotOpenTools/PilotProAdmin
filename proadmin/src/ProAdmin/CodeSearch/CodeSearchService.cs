@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using ProAdmin.GitLab;
 
 namespace ProAdmin.CodeSearch;
@@ -103,15 +104,24 @@ public sealed class CodeSearchService
                         targets.Add((project, scope));
                 }
             }
-            catch (GitLabApiException ex)
+            catch (Exception ex) when (Failure(ex, ct) is { } reason)
             {
-                warnings.Add($"{scope.Title}: {ex.Message}");
+                warnings.Add($"{scope.Title}: {reason}");
             }
         }
 
         var repos = new ConcurrentBag<CodeSearchRepo>();
+        var rateLimited = false;
+        var skipped = 0;
         await Parallel.ForEachAsync(targets, new ParallelOptions { MaxDegreeOfParallelism = Parallelism, CancellationToken = ct }, async (target, token) =>
         {
+            // GitLab уже ответил 429: остальные запросы он тоже отклонит.
+            if (Volatile.Read(ref rateLimited))
+            {
+                Interlocked.Increment(ref skipped);
+                return;
+            }
+
             var (project, scope) = target;
             try
             {
@@ -132,16 +142,25 @@ public sealed class CodeSearchService
             {
                 // Пустой репозиторий или нет выбранной ветки - искать негде.
             }
-            catch (GitLabApiException ex)
+            catch (GitLabApiException ex) when (ex.StatusCode == 429)
             {
-                warnings.Add($"{project.PathWithNamespace}: {ex.Message}");
+                Volatile.Write(ref rateLimited, true);
+                Interlocked.Increment(ref skipped);
+            }
+            catch (Exception ex) when (Failure(ex, ct) is { } reason)
+            {
+                warnings.Add($"{project.PathWithNamespace}: {reason}");
             }
         });
+        if (skipped > 0)
+            warnings.Add($"GitLab ограничил частоту поиска: проверено репозиториев {targets.Count - skipped} из {targets.Count}. " +
+                         "Повторите через минуту или ищите в одном разделе. Если репозиториев больше лимита GitLab, " +
+                         "повтор не поможет: администратору GitLab нужно поднять search_rate_limit.");
 
         return new CodeSearchResult
         {
             Query = query,
-            ProjectsScanned = targets.Count,
+            ProjectsScanned = targets.Count - skipped,
             Repos = repos
                 .OrderBy(r => r.Scope.Title)
                 .ThenBy(r => r.Folder, StringComparer.OrdinalIgnoreCase)
@@ -150,6 +169,18 @@ public sealed class CodeSearchService
             Warnings = warnings.OrderBy(w => w).ToList(),
         };
     }
+
+    /// <summary>
+    /// Почему не получен ответ GitLab: ошибка API, таймаут HttpClient или не JSON. null - это не сбой GitLab
+    /// (в том числе отмена самим пользователем): исключение идёт дальше.
+    /// </summary>
+    private static string? Failure(Exception ex, CancellationToken ct) => ex switch
+    {
+        GitLabApiException => ex.Message,
+        OperationCanceledException when !ct.IsCancellationRequested => "GitLab не ответил вовремя.",
+        JsonException => "ответ GitLab не удалось разобрать.",
+        _ => null,
+    };
 
     internal static List<CodeSearchFile> ToFiles(List<GitLabBlobHit> hits, string query)
     {

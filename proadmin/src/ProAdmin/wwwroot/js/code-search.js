@@ -58,8 +58,9 @@
         q.addEventListener('input', syncLink);
         box.addEventListener('toggle', () => {
             try { localStorage.setItem(openKey, JSON.stringify(box.open)); } catch { /* приватный режим */ }
-            if (box.open) q.focus();
         });
+        // Фокус - только когда блок открывает пользователь: toggle приходит и при восстановлении открытого блока на загрузке.
+        box.querySelector('summary').addEventListener('click', () => setTimeout(() => { if (box.open) q.focus(); }));
         syncLink();
     }
 

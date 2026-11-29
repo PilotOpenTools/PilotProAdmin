@@ -83,8 +83,7 @@ else if (result is not null)
                 <span class="muted small">совпадений: @repo.HitCount@(repo.More ? "+" : "")</span>
                 @if (repo.More)
                 {
-                    <a class="small" href="@repo.Project.WebUrl/-/search?search=@Uri.EscapeDataString(result.Query)&scope=blobs&repository_ref=@Uri.EscapeDataString(repo.Ref)"
-                       target="_blank" rel="noopener">все в GitLab</a>
+                    <a class="small" href="@IndexModel.SearchUrl(repo, result.Query)" target="_blank" rel="noopener">все в GitLab</a>
                 }
             </div>
             @foreach (var file in repo.Files)

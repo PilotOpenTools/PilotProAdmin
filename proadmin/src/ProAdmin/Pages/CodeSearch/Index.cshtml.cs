@@ -84,6 +84,16 @@ public class IndexModel : AppPageModel
     public static string LineUrl(CodeSearchRepo repo, string path, int line) =>
         $"{repo.Project.WebUrl}/-/blob/{Segments(repo.Ref)}/{Segments(path)}#L{line}";
 
+    /// <summary>Все совпадения репозитория в вебе GitLab: поиск по проекту - это /search с project_id.</summary>
+    public static string SearchUrl(CodeSearchRepo repo, string query)
+    {
+        // web_url - адрес GitLab (не обязательно корень сайта) и путь проекта.
+        var web = repo.Project.WebUrl;
+        var suffix = "/" + repo.Project.PathWithNamespace;
+        var gitlab = web.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? web[..^suffix.Length] : web;
+        return $"{gitlab}/search?project_id={repo.Project.Id}&scope=blobs&search={Uri.EscapeDataString(query)}&repository_ref={Uri.EscapeDataString(repo.Ref)}";
+    }
+
     private static string Segments(string value) =>
         string.Join("/", value.Split('/').Select(Uri.EscapeDataString));
 
