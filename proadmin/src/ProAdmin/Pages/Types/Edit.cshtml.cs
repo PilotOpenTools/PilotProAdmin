@@ -190,6 +190,8 @@ public class EditModel(PilotGateway pilot) : AppPageModel
         }
 
         var snap = Snapshot!;
+        // Опасные связи, уже лежащие в ветке, не мешают сохранить правку: иначе две такие связи нельзя убрать по одной.
+        var loopsBefore = TypesValidator.ClientRecursionLoops(snap.Types).ToHashSet(StringComparer.Ordinal);
         var actions = new List<GitLabCommitAction>();
         string label;
         try
@@ -209,10 +211,10 @@ public class EditModel(PilotGateway pilot) : AppPageModel
         if (Errors.Count > 0)
             return Page();
 
-        var validation = TypesValidator.Validate(snap);
-        if (!validation.Ok)
+        var errors = TypesValidator.SaveErrors(TypesValidator.Validate(snap), loopsBefore);
+        if (errors.Count > 0)
         {
-            Errors.AddRange(validation.Errors);
+            Errors.AddRange(errors);
             return Page();
         }
         if (actions.Count == 0)
