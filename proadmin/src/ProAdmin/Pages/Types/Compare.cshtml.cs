@@ -1,7 +1,6 @@
 using Ascon.Pilot.DataClasses;
 using ProAdmin.Compare;
 using ProAdmin.Pilot;
-using ProAdmin.Settings;
 using ProAdmin.Types;
 using Microsoft.AspNetCore.Mvc;
 
@@ -19,12 +18,13 @@ public class CompareModel : AppPageModel
     [BindProperty(SupportsGet = true)] public string? A { get; set; }
     [BindProperty(SupportsGet = true)] public string? B { get; set; }
 
-    public EnvironmentSettings? EnvA { get; private set; }
-    public EnvironmentSettings? EnvB { get; private set; }
+    public TypesEnv? EnvA { get; private set; }
+    public TypesEnv? EnvB { get; private set; }
     public MetadataCompareResult? Result { get; private set; }
     public string? Problem { get; private set; }
 
-    public IEnumerable<EnvironmentSettings> Servers => AppSettings.Environments.Where(e => e.HasServer);
+    /// <summary>Серверы с типами: тест, стейдж (отдельная настройка, не контур автоматизаций) и прод.</summary>
+    public List<TypesEnv> Servers => TypesEnv.All(AppSettings).Where(e => e.HasServer).ToList();
 
     public List<MetaRow> Rows => Result is null ? new() : Kind switch
     {
@@ -40,9 +40,9 @@ public class CompareModel : AppPageModel
             return RedirectToGitLab();
 
         Kind = Kind is "states" or "machines" ? Kind : "types";
-        var (defA, defB) = CompareService.DefaultPair(AppSettings);
-        EnvA = AppSettings.Find(A) is { HasServer: true } a ? a : defA;
-        EnvB = AppSettings.Find(B) is { HasServer: true } b ? b : defB;
+        var servers = Servers;
+        EnvA = servers.FirstOrDefault(e => e.Key == A) ?? servers.FirstOrDefault();
+        EnvB = servers.FirstOrDefault(e => e.Key == B) ?? servers.LastOrDefault();
         if (EnvA is null || EnvB is null || EnvA.Key == EnvB.Key)
         {
             Problem = "Для сравнения нужны два разных контура с серверами Pilot - проверьте настройки.";
@@ -60,7 +60,7 @@ public class CompareModel : AppPageModel
         return Page();
     }
 
-    private async Task<DMetadata?> Load(EnvironmentSettings env, Action<string> onError, CancellationToken ct)
+    private async Task<DMetadata?> Load(TypesEnv env, Action<string> onError, CancellationToken ct)
     {
         try
         {
