@@ -53,6 +53,28 @@ public sealed partial class PagesTests
         Assert.Empty(commits);
     }
 
+    [Fact]
+    public async Task RemovedTransitionDoesNotComeBackAfterAFailedSave()
+    {
+        var commits = new List<JsonElement>();
+        using var app = TypeEditorApp(commits);
+        using var client = TypeEditorClient(app);
+        const string page = "/Types/Edit?kind=machine&name=Task";
+        static IEnumerable<KeyValuePair<string, string>> With(IEnumerable<KeyValuePair<string, string>> form, string field, string value) =>
+            form.Select(f => f.Key == field ? KeyValuePair.Create(field, value) : f);
+
+        // «Убрать» отправляет строку с пустым «Из»; пустой заголовок не даёт сохранить, и форма показывается снова.
+        var removed = With(With(BrowserForm(await client.GetStringAsync(page)), "Form.Transitions[0].From", ""), "Form.Title", "").ToList();
+        using var failed = await client.PostAsync(page, new FormUrlEncodedContent(removed));
+        var again = BrowserForm(await failed.Content.ReadAsStringAsync());
+        Assert.DoesNotContain(again, f => f.Key.EndsWith(".From", StringComparison.Ordinal));
+
+        using var saved = await client.PostAsync(page, new FormUrlEncodedContent(With(again, "Form.Title", "Task")));
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        var action = Assert.Single(Assert.Single(commits).GetProperty("actions").EnumerateArray());
+        Assert.DoesNotContain(TypesSnapshot.NoState, action.GetProperty("content").GetString());
+    }
+
     [Theory]
     [InlineData("type", "doc")]
     [InlineData("state", "draft")]

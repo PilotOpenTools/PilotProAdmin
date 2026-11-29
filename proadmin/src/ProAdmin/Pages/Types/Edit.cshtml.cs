@@ -204,6 +204,9 @@ public class EditModel(PilotGateway pilot) : AppPageModel
         if (!GitLabConnected)
             return RedirectToGitLab();
         Normalize();
+        // Переходы, убранные кнопкой «Убрать», приходят с пустым «Из». Их не должно быть и при повторном показе формы:
+        // список подставил бы такой строке первый вариант, и следующее сохранение записало бы переход.
+        Form.Transitions.RemoveAll(r => string.IsNullOrWhiteSpace(r.From));
         if (!await LoadAsync(ct))
             return Page();
         if (GitLabGroupAccess.CannotChange(Access))
