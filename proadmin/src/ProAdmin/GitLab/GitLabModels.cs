@@ -98,6 +98,18 @@ public sealed class GitLabGroup
     public string WebUrl { get; set; } = "";
 }
 
+/// <summary>Совпадение поиска по коду (search?scope=blobs): кусок файла из нескольких строк, начиная со Startline.</summary>
+public sealed class GitLabBlobHit
+{
+    public string Basename { get; set; } = "";
+    public string Data { get; set; } = "";
+    public string Path { get; set; } = "";
+    public string Filename { get; set; } = "";
+    public string? Ref { get; set; }
+    public int Startline { get; set; }
+    public long ProjectId { get; set; }
+}
+
 public sealed class GitLabTreeItem
 {
     public string Id { get; set; } = "";

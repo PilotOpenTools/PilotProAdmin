@@ -1,0 +1,102 @@
+@page "/CodeSearch"
+@model ProAdmin.Pages.CodeSearch.IndexModel
+@using ProAdmin.Pages.CodeSearch
+@{
+    ViewData["Title"] = "Поиск по коду" + (string.IsNullOrEmpty(Model.Q) ? "" : " · " + Model.Q);
+    if (Model.Fragment)
+    {
+        Layout = null;
+    }
+    var result = Model.Result;
+}
+@if (!Model.Fragment)
+{
+    <div class="page-head">
+        <div>
+            <h1>Поиск по коду</h1>
+            <p class="muted">В каких репозиториях GitLab и в каких строках встречается текст. Регистр не учитывается.</p>
+        </div>
+    </div>
+    <form class="aw-controls cs-controls" method="get" action="/CodeSearch">
+        <label class="aw-field cs-query">
+            <span class="muted small">Текст</span>
+            <input type="search" name="q" value="@Model.Q" maxlength="200" required autofocus placeholder="Например, ИмяАтрибута или GetObjectsAsync" />
+        </label>
+        <label class="aw-field">
+            <span class="muted small">Где</span>
+            <select name="area">
+                @foreach (var (key, title) in IndexModel.Areas)
+                {
+                    <option value="@key" selected="@(key == Model.Area)">@title</option>
+                }
+            </select>
+        </label>
+        <label class="aw-field">
+            <span class="muted small">Ветка</span>
+            <input type="text" name="ref" value="@Model.Ref" list="cs-refs" placeholder="по умолчанию" size="14" />
+            <datalist id="cs-refs"><option value="dev"></option><option value="main"></option></datalist>
+        </label>
+        <button type="submit" class="btn btn-sm btn-primary">Найти</button>
+    </form>
+}
+@if (Model.Problem is not null)
+{
+    <div class="aw-note">
+        @Model.Problem
+        @if (Model.Scopes.Count == 0)
+        {
+            <a href="/Settings">Открыть настройки</a>
+        }
+    </div>
+}
+else if (result is not null)
+{
+    var files = result.Repos.Sum(r => r.Files.Count);
+    <div class="aw-summary">
+        <span class="badge">репозиториев: @result.Repos.Count</span>
+        <span class="badge">файлов: @files</span>
+        <span class="badge">совпадений: @result.Repos.Sum(r => r.HitCount)@(result.Repos.Any(r => r.More) ? "+" : "")</span>
+        <span class="muted small">· просмотрено репозиториев: @result.ProjectsScanned · ветка: @(Model.Ref ?? "по умолчанию")</span>
+    </div>
+    @foreach (var warning in result.Warnings)
+    {
+        <div class="alert alert-warn small">@warning</div>
+    }
+    @if (result.Repos.Count == 0)
+    {
+        <div class="aw-note">Ничего не найдено.</div>
+    }
+    @foreach (var repo in result.Repos)
+    {
+        <section class="cs-repo">
+            <div class="cs-repo-head">
+                <a class="strong" href="@repo.Project.WebUrl" target="_blank" rel="noopener">@repo.Project.Name</a>
+                @if (Model.Area == "all")
+                {
+                    <span class="badge">@repo.Scope.Title</span>
+                }
+                @if (repo.Folder.Length > 0)
+                {
+                    <span class="muted small">@repo.Folder</span>
+                }
+                <span class="aw-branch @ProAdmin.Pages.ActiveWork.IndexModel.BranchClass(repo.Ref)">@repo.Ref</span>
+                <span class="muted small">совпадений: @repo.HitCount@(repo.More ? "+" : "")</span>
+                @if (repo.More)
+                {
+                    <a class="small" href="@repo.Project.WebUrl/-/search?search=@Uri.EscapeDataString(result.Query)&scope=blobs&repository_ref=@Uri.EscapeDataString(repo.Ref)"
+                       target="_blank" rel="noopener">все в GitLab</a>
+                }
+            </div>
+            @foreach (var file in repo.Files)
+            {
+                <div class="cs-file">
+                    <a class="cs-path" href="@IndexModel.LineUrl(repo, file.Path, file.Hits[0].MatchLine)" target="_blank" rel="noopener">@file.Path</a>
+                    @foreach (var hit in file.Hits)
+                    {
+                        <pre class="cs-snippet">@Model.Snippet(repo, file.Path, hit)</pre>
+                    }
+                </div>
+            }
+        </section>
+    }
+}

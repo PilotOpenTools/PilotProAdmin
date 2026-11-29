@@ -78,6 +78,15 @@ public sealed class GitLabClient
     public Task<List<GitLabTreeItem>?> ListTreeAsync(string project, string reference, CancellationToken ct) =>
         GetPagedOrNullAsync<GitLabTreeItem>($"projects/{E(project)}/repository/tree?ref={E(reference)}&recursive=true", ct);
 
+    /// <summary>
+    /// Поиск по коду репозитория (базовый поиск GitLab, scope=blobs) - первая страница, до 100 совпадений.
+    /// Без reference - ветка по умолчанию. null - проекта или ветки нет.
+    /// </summary>
+    public Task<List<GitLabBlobHit>?> SearchBlobsAsync(string project, string search, string? reference, CancellationToken ct) =>
+        GetOrNullAsync<List<GitLabBlobHit>>(
+            $"projects/{E(project)}/search?scope=blobs&search={E(search)}&per_page=100" +
+            (string.IsNullOrEmpty(reference) ? "" : $"&ref={E(reference)}"), ct);
+
     private async Task<List<T>?> GetPagedOrNullAsync<T>(string relative, CancellationToken ct)
     {
         var result = new List<T>();

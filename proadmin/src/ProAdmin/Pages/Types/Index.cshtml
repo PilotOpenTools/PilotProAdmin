@@ -29,6 +29,10 @@
         <a class="btn btn-sm" href="/Types/Compare">Сравнить серверы</a>
     </div>
 </div>
+@if (!Model.GitHubTypesMode)
+{
+    @await Html.PartialAsync("_CodeSearch", "types")
+}
 
 @if (TempData["Flash"] is string flash)
 {
