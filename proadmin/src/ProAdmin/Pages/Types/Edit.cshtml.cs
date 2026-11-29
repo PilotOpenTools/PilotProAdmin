@@ -69,6 +69,10 @@ public sealed class EditForm
     /// <summary>Родительские типы: в чьих «Дочерних типах» стоит этот тип (при сохранении меняются и они - тем же коммитом).</summary>
     public List<string> Parents { get; set; } = new();
     public string? Configuration { get; set; }
+
+    /// <summary>Иконка типа или состояния, base64 (SVG/PNG); пусто - без иконки.</summary>
+    public string? Icon { get; set; }
+
     public List<AttributeRow> Attributes { get; set; } = new();
 
     // Состояние
@@ -118,6 +122,15 @@ public class EditModel(PilotGateway pilot) : AppPageModel
     public string KindTitle => Kind switch { "state" => "Состояние", "machine" => "Группа состояний", _ => "Тип" };
     /// <summary>Ветки изменений в работе - куда можно сохранить правку.</summary>
     public List<GitLabBranch> Branches { get; private set; } = new();
+    /// <summary>Иконки состояний (имя - data: URI) для групп состояний.</summary>
+    public Dictionary<string, string> StateIcons => Snapshot?.States.Values
+        .Select(s => (s.Name, Uri: TypeIcons.DataUri(s.Icon))).Where(x => x.Uri is not null)
+        .ToDictionary(x => x.Name, x => x.Uri!) ?? new();
+
+    /// <summary>Подпись состояния в списках: заголовок и имя.</summary>
+    public string StateLabel(string name) =>
+        Snapshot?.States.GetValueOrDefault(name)?.Title is { Length: > 0 } title && title != name ? $"{title} ({name})" : name;
+
     public IEnumerable<string> StateNames => (Snapshot?.States.Values.Where(s => !s.IsDeleted).Select(s => s.Name) ?? Enumerable.Empty<string>())
         .Prepend(TypesSnapshot.NoState);
 
@@ -269,7 +282,7 @@ public class EditModel(PilotGateway pilot) : AppPageModel
                 HasFiles = Form.HasFiles, IsMountable = Form.IsMountable,
                 IsService = Form.IsService, IsProject = Form.IsProject, IsVisibleOnStorage = Form.IsVisibleOnStorage, IsDeleted = existing?.IsDeleted ?? false,
                 StateMachine = existing?.StateMachine, Children = Form.Children.Where(c => c.Length > 0).Distinct().ToList(),
-                Configuration = EditForm.Config(Form.Configuration), Icon = existing?.Icon,
+                Configuration = EditForm.Config(Form.Configuration), Icon = FormIcon(existing?.Icon),
                 Attributes = Form.Attributes.Where(a => !a.Remove && !string.IsNullOrWhiteSpace(a.Name))
                     .Select(a => a.ToDoc()).OrderBy(a => a.DisplaySortOrder).ToList(),
             };
@@ -324,7 +337,7 @@ public class EditModel(PilotGateway pilot) : AppPageModel
             doc = new StateDoc
             {
                 Id = existing?.Id ?? Guid.NewGuid(), Name = existing?.Name ?? (NewName ?? "").Trim(), Title = Text(Form.Title), Color = Form.Color,
-                IsCompletionState = Form.IsCompletionState, IsDeleted = existing?.IsDeleted ?? false, Icon = existing?.Icon,
+                IsCompletionState = Form.IsCompletionState, IsDeleted = existing?.IsDeleted ?? false, Icon = FormIcon(existing?.Icon),
             };
         }
         if (existing is null)
@@ -458,6 +471,24 @@ public class EditModel(PilotGateway pilot) : AppPageModel
 
     private static string? Text(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
 
+    /// <summary>Иконка из формы: прежняя сохраняется как есть, новая (выбранная или загруженная) проверяется.</summary>
+    private string? FormIcon(string? existing)
+    {
+        var icon = string.IsNullOrWhiteSpace(Form.Icon) ? null : Form.Icon.Trim();
+        return icon == existing ? existing : TypeIcons.Normalize(icon);
+    }
+
+    /// <summary>Иконки, уже используемые в типах (или состояниях) этой ветки, - для выбора без загрузки с диска.</summary>
+    public List<(string Icon, string Uri, string Used)> IconGallery =>
+        (Kind == "state"
+            ? Snapshot?.States.Values.Where(s => !s.IsDeleted).Select(s => (s.Icon, Title: s.Title ?? s.Name))
+            : Snapshot?.Types.Values.Where(t => !t.IsDeleted).Select(t => (t.Icon, Title: t.Title ?? t.Name)))
+        ?.Where(x => TypeIcons.DataUri(x.Icon) is not null)
+        .GroupBy(x => x.Icon!)
+        .OrderByDescending(g => g.Count())
+        .Select(g => (g.Key, TypeIcons.DataUri(g.Key)!, string.Join(", ", g.Select(x => x.Title).Order().Take(5)) + (g.Count() > 5 ? $" и ещё {g.Count() - 5}" : "")))
+        .ToList() ?? new();
+
     /// <summary>Содержимое выбранной ветки изменения или dev.</summary>
     private async Task<bool> LoadAsync(CancellationToken ct)
     {
@@ -495,7 +526,7 @@ public class EditModel(PilotGateway pilot) : AppPageModel
             case "state":
                 if (snap.States.GetValueOrDefault(Name!) is not { } s)
                     return false;
-                Form = new EditForm { Title = s.Title, Color = s.Color, IsCompletionState = s.IsCompletionState };
+                Form = new EditForm { Title = s.Title, Color = s.Color, IsCompletionState = s.IsCompletionState, Icon = s.Icon };
                 Json = TypesJson.Write(s);
                 IsDeleted = s.IsDeleted;
                 return true;
@@ -520,7 +551,7 @@ public class EditModel(PilotGateway pilot) : AppPageModel
                     Title = t.Title, TypeKind = t.Kind, Sort = t.Sort, HasFiles = t.HasFiles, IsMountable = t.IsMountable, IsService = t.IsService,
                     IsProject = t.IsProject, IsVisibleOnStorage = t.IsVisibleOnStorage, StateMachine = t.StateMachine, Children = t.Children.ToList(),
                     Parents = ParentsOf(snap, t.Name),
-                    Configuration = t.Configuration, Attributes = t.Attributes.Select(AttributeRow.From).ToList(),
+                    Configuration = t.Configuration, Icon = t.Icon, Attributes = t.Attributes.Select(AttributeRow.From).ToList(),
                 };
                 Json = TypesJson.Write(t);
                 IsDeleted = t.IsDeleted;

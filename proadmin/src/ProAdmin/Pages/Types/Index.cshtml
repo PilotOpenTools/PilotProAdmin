@@ -385,11 +385,12 @@ else if (snap is not null)
         <table class="table" id="items">
             @if (Model.View == "types")
             {
-                <thead><tr><th>Имя</th><th>Заголовок</th><th>Атрибутов</th><th>Группа состояний</th><th>Дочерние</th></tr></thead>
+                <thead><tr><th class="icon-col"></th><th>Имя</th><th>Заголовок</th><th>Атрибутов</th><th>Группа состояний</th><th>Дочерние</th></tr></thead>
                 <tbody>
                 @foreach (var t in snap.Types.Values.OrderBy(t => t.IsDeleted).ThenBy(t => t.Title ?? t.Name))
                 {
                     <tr data-name="@((t.Name + " " + t.Title).ToLowerInvariant())" class="@(t.IsDeleted ? "muted" : "")">
+                        <td class="icon-col">@if (ProAdmin.Types.TypeIcons.DataUri(t.Icon) is { } ti) { <img class="type-icon" alt="" src="@ti" /> }</td>
                         <td><a class="mono" href="/Types/Edit?kind=type&name=@Uri.EscapeDataString(t.Name)@(branchQuery)">@t.Name</a>@(t.IsDeleted ? " (удалён)" : "") <a class="small muted" href="/Automations/Usage?kind=Type&name=@Uri.EscapeDataString(t.Name)" title="В каких автоматизациях встречается">где используется</a></td>
                         <td>@t.Title</td>
                         <td>@t.Attributes.Count</td>
@@ -401,11 +402,12 @@ else if (snap is not null)
             }
             else if (Model.View == "states")
             {
-                <thead><tr><th>Имя</th><th>Заголовок</th><th>Цвет</th><th>Завершающее</th></tr></thead>
+                <thead><tr><th class="icon-col"></th><th>Имя</th><th>Заголовок</th><th>Цвет</th><th>Завершающее</th></tr></thead>
                 <tbody>
                 @foreach (var s in snap.States.Values.OrderBy(s => s.IsDeleted).ThenBy(s => s.Title ?? s.Name))
                 {
                     <tr data-name="@((s.Name + " " + s.Title).ToLowerInvariant())" class="@(s.IsDeleted ? "muted" : "")">
+                        <td class="icon-col">@if (ProAdmin.Types.TypeIcons.DataUri(s.Icon) is { } si) { <img class="type-icon" alt="" src="@si" /> }</td>
                         <td>
                             @if (s.IsSystem) { <span class="mono">@s.Name</span> <span class="muted small">системное</span> }
                             else { <a class="mono" href="/Types/Edit?kind=state&name=@Uri.EscapeDataString(s.Name)@(branchQuery)">@s.Name</a>@(s.IsDeleted ? " (удалено)" : "") <a class="small muted" href="/Automations/Usage?kind=State&name=@Uri.EscapeDataString(s.Name)" title="В каких автоматизациях встречается">где используется</a> }
@@ -419,12 +421,21 @@ else if (snap is not null)
             }
             else
             {
-                <thead><tr><th>Заголовок</th><th>Переходов</th><th>Используют типы</th></tr></thead>
+                <thead><tr><th>Заголовок</th><th>Состояния</th><th>Переходов</th><th>Используют типы</th></tr></thead>
                 <tbody>
                 @foreach (var m in snap.Machines.OrderBy(m => m.IsDeleted).ThenBy(m => m.Title))
                 {
                     <tr data-name="@m.Title.ToLowerInvariant()" class="@(m.IsDeleted ? "muted" : "")">
                         <td><a href="/Types/Edit?kind=machine&name=@Uri.EscapeDataString(m.Title)@(branchQuery)">@m.Title</a>@(m.IsDeleted ? " (удалена)" : "")</td>
+                        <td class="small">
+                            <span class="state-chips">
+                            @foreach (var st in m.States.SelectMany(x => x.Transitions.Select(t => t.To).Prepend(x.State)).Where(x => x != ProAdmin.Types.TypesSnapshot.NoState).Distinct())
+                            {
+                                var stDoc = snap.States.GetValueOrDefault(st);
+                                <span class="state-chip" title="@st">@if (ProAdmin.Types.TypeIcons.DataUri(stDoc?.Icon) is { } mi) { <img class="type-icon" alt="" src="@mi" /> }@(stDoc?.Title ?? st)</span>
+                            }
+                            </span>
+                        </td>
                         <td>@m.States.Sum(s => s.Transitions.Count)</td>
                         <td class="small">@string.Join(", ", snap.Types.Values.Where(t => !t.IsDeleted && t.StateMachine == m.Title).Select(t => t.Name))</td>
                     </tr>

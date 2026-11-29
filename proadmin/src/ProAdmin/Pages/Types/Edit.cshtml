@@ -18,6 +18,41 @@
         AttributeUniquenessType.NotUnique => "Не проверять", AttributeUniquenessType.Warning => "Предупреждать о дублях",
         AttributeUniquenessType.Prohibition => "Запрещать дубли", _ => u.ToString()
     };
+    void IconPicker()
+    {
+        var gallery = Model.IconGallery;
+        var current = ProAdmin.Types.TypeIcons.DataUri(Model.Form.Icon);
+        <div class="field icon-field" data-icon-picker>
+            <span>Иконка</span>
+            <input type="hidden" name="Form.Icon" value="@Model.Form.Icon" data-icon-value />
+            <button type="button" class="icon-current" data-icon-toggle aria-expanded="false" title="Сменить иконку" disabled="@ro">
+                <img alt="" src="@current" hidden="@(current is null)" data-icon-img />
+                <span class="muted small" hidden="@(current is not null)" data-icon-none>нет</span>
+                <span class="icon-caret" aria-hidden="true">▾</span>
+            </button>
+            <div class="icon-panel" hidden data-icon-panel>
+                @if (gallery.Count > 0)
+                {
+                    <div class="icon-grid">
+                        @foreach (var g in gallery)
+                        {
+                            <button type="button" class="icon-cell @(g.Icon == Model.Form.Icon ? "is-selected" : "")" data-icon="@g.Icon" title="@g.Used"><img alt="" src="@g.Uri" /></button>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="muted small">В этой ветке ещё нет иконок - загрузите с диска.</p>
+                }
+                <div class="btn-row">
+                    <label class="btn btn-sm">Загрузить с диска<input type="file" accept=".svg,.png,image/svg+xml,image/png" hidden data-icon-file /></label>
+                    <button type="button" class="btn btn-sm btn-ghost" data-icon-clear>Без иконки</button>
+                </div>
+                <small class="muted">В списке - иконки других @(Model.Kind == "state" ? "состояний" : "типов") (в подсказке - где используется). SVG или PNG до @(ProAdmin.Types.TypeIcons.MaxBytes / 1024) КБ.</small>
+                <small class="icon-error" hidden data-icon-error></small>
+            </div>
+        </div>
+    }
     var link = $"/Types/Edit?kind={Model.Kind}&name={Uri.EscapeDataString(Model.Name ?? "")}" + (Model.Branch is null ? "" : $"&branch={Uri.EscapeDataString(Model.Branch)}");
 }
 
@@ -73,9 +108,81 @@
             <div class="type-head">
                 @if (Model.IsNew)
                 {
+                    <label class="field"><span>Имя (латиница)</span><input name="NewName" value="@Model.NewName" required pattern="[A-Za-z_][A-Za-z0-9_]*" /></label>
+                }
+                <label class="field"><span>Заголовок</span><input asp-for="Form.Title" required /></label>
+                <label class="field"><span>Цвет</span>
+                    <select asp-for="Form.Color" asp-items="Html.GetEnumSelectList<UserStateColors>()"></select></label>
+                @{ IconPicker(); }
+            </div>
+            <label class="check"><input type="checkbox" asp-for="Form.IsCompletionState" /><span>Завершающее</span></label>
+        </section>
+    }
+    else if (Model.Kind == "machine")
+    {
+        <section class="card">
+            <label class="field"><span>Заголовок группы</span><input asp-for="Form.Title" required /></label>
+            <p class="muted small">Переименование меняет и типы, которые используют группу, - тем же коммитом.</p>
+            @{
+                var icons = Model.StateIcons;
+                var used = Model.Form.Transitions.SelectMany(t => new[] { t.From, t.To }).Where(x => !string.IsNullOrEmpty(x) && x != TypesSnapshot.NoState).Distinct().ToList();
+            }
+            @if (used.Count > 0)
+            {
+                <h3>Состояния группы</h3>
+                <div class="state-chips">
+                    @foreach (var st in used)
+                    {
+                        var stDoc = snap.States.GetValueOrDefault(st!);
+                        <a class="state-chip" href="@(stDoc is null || stDoc.IsSystem ? null : $"/Types/Edit?kind=state&name={Uri.EscapeDataString(st!)}" + (Model.Branch is null ? "" : $"&branch={Uri.EscapeDataString(Model.Branch)}"))"
+                           title="@(stDoc is null ? "Состояния нет в ветке" : "Изменить состояние и его иконку")">
+                            @if (icons.GetValueOrDefault(st!) is { } u) { <img class="type-icon" alt="" src="@u" /> }
+                            <span>@(stDoc?.Title ?? st)</span> <code class="muted">@st</code>
+                        </a>
+                    }
+                </div>
+            }
+            <template id="state-icons">@foreach (var (n, u) in icons) { <img alt="" data-name="@n" src="@u" /> }</template>
+            <h3>Переходы</h3>
+            <p class="muted small">Строка без «В» - состояние без переходов. <code>@TypesSnapshot.NoState</code> - объект ещё без состояния. Должности - через запятую (например <code>&amp;initiator, &amp;executor</code>).</p>
+            <table class="table" id="rows">
+                <thead><tr><th>Из состояния</th><th>В состояние</th><th>Кнопка</th><th>Должности</th><th></th></tr></thead>
+                <tbody>
+                @for (var i = 0; i < Model.Form.Transitions.Count; i++)
+                {
+                    var r = Model.Form.Transitions[i];
+                    <tr>
+                        <td><div class="state-select"><img class="type-icon" alt="" data-state-icon src="@(icons.GetValueOrDefault(r.From ?? ""))" hidden="@(!icons.ContainsKey(r.From ?? ""))" /><select name="Form.Transitions[@i].From" data-state>@foreach (var s in Model.StateNames) { <option value="@s" selected="@(s == r.From)">@Model.StateLabel(s)</option> }</select></div></td>
+                        <td><div class="state-select"><img class="type-icon" alt="" data-state-icon src="@(icons.GetValueOrDefault(r.To ?? ""))" hidden="@(!icons.ContainsKey(r.To ?? ""))" /><select name="Form.Transitions[@i].To" data-state><option value="">-</option>@foreach (var s in Model.StateNames) { <option value="@s" selected="@(s == r.To)">@Model.StateLabel(s)</option> }</select></div></td>
+                        <td><input name="Form.Transitions[@i].DisplayName" value="@r.DisplayName" /></td>
+                        <td><input name="Form.Transitions[@i].Positions" value="@r.Positions" /></td>
+                        <td><button type="button" class="btn btn-sm btn-ghost" data-remove-row>Убрать</button></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+            <template id="row-template">
+                <tr>
+                    <td><div class="state-select"><img class="type-icon" alt="" data-state-icon hidden /><select name="Form.Transitions[__i__].From" data-state>@foreach (var s in Model.StateNames) { <option value="@s">@Model.StateLabel(s)</option> }</select></div></td>
+                    <td><div class="state-select"><img class="type-icon" alt="" data-state-icon hidden /><select name="Form.Transitions[__i__].To" data-state><option value="">-</option>@foreach (var s in Model.StateNames) { <option value="@s">@Model.StateLabel(s)</option> }</select></div></td>
+                    <td><input name="Form.Transitions[__i__].DisplayName" /></td>
+                    <td><input name="Form.Transitions[__i__].Positions" /></td>
+                    <td><button type="button" class="btn btn-sm btn-ghost" data-remove-row>Убрать</button></td>
+                </tr>
+            </template>
+            <button type="button" class="btn btn-sm" data-add="rows">+ Переход</button>
+        </section>
+    }
+    else
+    {
+        <section class="card">
+            <div class="type-head">
+                @if (Model.IsNew)
+                {
                     <label class="field"><span>Имя (латиница, не меняется)</span><input name="NewName" value="@Model.NewName" required pattern="[A-Za-z_][A-Za-z0-9_]*" /></label>
                 }
                 <label class="field"><span>Заголовок</span><input asp-for="Form.Title" required /></label>
+                @{ IconPicker(); }
                 @* Вид и порядок не редактируются: порядок новому типу рассчитан по серверу и ветке, вид - пользовательский. *@
                 <div class="field"><span>Вид</span><div class="field-value">@(Model.IsNew ? TypeKind.User : Model.Form.TypeKind)</div></div>
                 <div class="field"><span>Порядок</span><div class="field-value mono">@Model.Form.Sort</div>
@@ -258,6 +365,72 @@
         picker.addEventListener('input', update);
         picker.addEventListener('change', update);
         update();
+    });
+
+    // Иконка: выбор из используемых в ветке, загрузка SVG/PNG с диска (base64 - как в репозитории), «Без иконки».
+    document.querySelectorAll('[data-icon-picker]').forEach(picker => {
+        const value = picker.querySelector('[data-icon-value]');
+        const img = picker.querySelector('[data-icon-img]');
+        const none = picker.querySelector('[data-icon-none]');
+        const panel = picker.querySelector('[data-icon-panel]');
+        const toggle = picker.querySelector('[data-icon-toggle]');
+        const error = picker.querySelector('[data-icon-error]');
+        const max = @(ProAdmin.Types.TypeIcons.MaxBytes);
+        const show = on => { panel.hidden = !on; toggle.setAttribute('aria-expanded', on); };
+        const set = (b64, src) => {
+            value.value = b64 || '';
+            img.hidden = !b64; none.hidden = !!b64;
+            if (b64) img.src = src;
+            picker.querySelectorAll('[data-icon]').forEach(c => c.classList.toggle('is-selected', c.dataset.icon === value.value));
+            error.hidden = true;
+            show(false);
+        };
+        toggle.addEventListener('click', () => show(panel.hidden));
+        document.addEventListener('click', e => { if (!picker.contains(e.target)) show(false); });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') show(false); });
+        picker.querySelectorAll('[data-icon]').forEach(c => c.addEventListener('click', () => set(c.dataset.icon, c.querySelector('img').src)));
+        picker.querySelector('[data-icon-clear]').addEventListener('click', () => set(''));
+        picker.querySelector('[data-icon-file]').addEventListener('change', e => {
+            const file = e.target.files[0];
+            e.target.value = '';
+            if (!file) return;
+            const fail = text => { error.textContent = text; error.hidden = false; };
+            const svg = /\.svg$/i.test(file.name) || file.type === 'image/svg+xml';
+            const png = /\.png$/i.test(file.name) || file.type === 'image/png';
+            if (!svg && !png) return fail('Нужен файл SVG или PNG.');
+            if (file.size > max) return fail(`Файл больше ${max / 1024} КБ.`);
+            const reader = new FileReader();
+            reader.onload = () => {
+                const b64 = reader.result.split(',')[1];
+                set(b64, `data:${svg ? 'image/svg+xml' : 'image/png'};base64,${b64}`);
+            };
+            reader.readAsDataURL(file);
+        });
+    });
+
+    // Иконка рядом с выбранным состоянием перехода.
+    const stateIcons = Object.fromEntries([...(document.getElementById('state-icons')?.content.querySelectorAll('img') ?? [])].map(i => [i.dataset.name, i.getAttribute('src')]));
+    const stateIcon = sel => {
+        const img = sel.parentElement.querySelector('[data-state-icon]');
+        const src = stateIcons[sel.value];
+        img.hidden = !src;
+        if (src) img.src = src;
+    };
+    document.getElementById('rows')?.addEventListener('change', e => { if (e.target.matches('[data-state]')) stateIcon(e.target); });
+    document.querySelector('[data-add="rows"]')?.addEventListener('click', () =>
+        setTimeout(() => document.querySelectorAll('#rows tbody tr:last-child [data-state]').forEach(stateIcon)));
+
+    // Удаление перехода: строка остаётся в форме с пустым «Из» (такие строки не сохраняются) - индексы идут подряд.
+    document.getElementById('rows')?.addEventListener('click', e => {
+        if (!e.target.closest('[data-remove-row]')) return;
+        const tr = e.target.closest('tr');
+        const from = tr.querySelector('select');
+        const empty = document.createElement('input');
+        empty.type = 'hidden';
+        empty.name = from.name;
+        from.removeAttribute('name');
+        from.closest('td').append(empty);
+        tr.hidden = true;
     });
 
     // Новые строки таблицы: индекс - следующий после последнего (ASP.NET связывает списки по сплошным индексам).
