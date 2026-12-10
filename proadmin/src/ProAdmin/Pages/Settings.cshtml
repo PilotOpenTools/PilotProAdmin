@@ -51,7 +51,7 @@
                 var env = Model.Form.Environments[i];
                 <input type="hidden" name="Form.Environments[@i].Key" value="@env.Key" />
                 <div class="env-name"><span class="env-dot env-@env.Key"></span>@env.Title</div>
-                <input name="Form.Environments[@i].PilotUrl" value="@env.PilotUrl" placeholder="@(env.Key == AdminSettings.Prod ? "http://localhost:5546/pilot-ice_ru" : "http://localhost:5547/pilot-ice_ru")" aria-label="Адрес сервера @env.Title" />
+                <input name="Form.Environments[@i].PilotUrl" value="@env.PilotUrl" placeholder="@(env.Key == AdminSettings.Prod ? "http://localhost:5546/pilot-ice_ru" : "http://localhost:5547/pilot-ice_ru")" aria-label="Адрес сервера @env.Title" data-pilot-url="@env.Key" />
                 <input name="Form.Environments[@i].Branch" value="@env.Branch" aria-label="Ветка @env.Title" />
                 <label class="check">
                     <input type="checkbox" name="Form.Environments[@i].RequireTaskReference" value="true" @(env.RequireTaskReference ? "checked" : "") />
@@ -61,9 +61,9 @@
         </div>
         <div class="env-grid">
             <div class="env-name"><span class="env-dot env-stage"></span>Стейдж</div>
-            <input asp-for="Form.StagePilotUrl" placeholder="http://localhost:5549/pilot-ice_ru" aria-label="Адрес сервера стейджа" />
+            <input asp-for="Form.StagePilotUrl" placeholder="http://localhost:5549/pilot-ice_ru" aria-label="Адрес сервера стейджа" data-pilot-url="stage" />
             <div class="muted small">ветки <code>release/X.Y.Z</code></div>
-            <div class="muted small">только модули</div>
+            <div></div>
         </div>
         <p class="muted small">Контур без ветки доступен только для просмотра. Учётные данные - те же, что при входе; если на каком-то сервере пароль администратора другой, его спросят на странице автоматизаций.</p>
     </section>
@@ -210,7 +210,10 @@
         </div>
     </section>
 
-    @{ Model.Deploy = Model.DeployPrefill; }
+    @{
+        Model.Deploy = Model.DeployPrefill;
+        ViewData["CheckDeployUrl"] = Model.IsAdmin ? Url.Page("/Settings", "CheckDeploy") : null;
+    }
     <section class="card" id="deploy-accounts">
         <partial name="_DeployAccounts" for="Deploy" />
     </section>
@@ -296,3 +299,10 @@
         }
     </div>
 </form>
+
+@section Scripts {
+    @if (Model.IsAdmin)
+    {
+        <script src="~/js/deploy-accounts.js" asp-append-version="true" defer></script>
+    }
+}
