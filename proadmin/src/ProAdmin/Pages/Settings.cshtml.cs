@@ -1,4 +1,5 @@
 using ProAdmin.Automations;
+using ProAdmin.Content;
 using ProAdmin.GitLab;
 using ProAdmin.Modules;
 using ProAdmin.Pilot;
@@ -39,6 +40,57 @@ public class SettingsModel : AppPageModel
     [BindProperty] public List<DeployAccountInput> Deploy { get; set; } = [];
     public List<DeployAccountInput> DeployPrefill =>
         HttpContext.RequestServices.GetRequiredService<DeployAccounts>().Prefill(AppSettings);
+
+    public async Task<IActionResult> OnPostCheckDeployAsync([FromServices] DeployAccounts accounts,
+        [FromForm] string contour, [FromForm] string? pilotUrl, [FromForm] string? login,
+        [FromForm] string? password, CancellationToken ct)
+    {
+        if (!DeployAccounts.Contours.Contains(contour))
+            return BadRequest();
+
+        static JsonResult Result(string level, string message) => new(new { level, message });
+
+        // Используем адрес из формы, чтобы можно было проверить его до сохранения настроек.
+        var url = pilotUrl?.Trim() ?? "";
+        if (url.Length == 0)
+            return Result("error", "Укажите адрес сервера в разделе «Серверы Pilot».");
+        if (!PilotAddress.TryParse(url, out var address, out var error))
+            return Result("error", error!);
+        if (address!.Database.Length == 0)
+            return Result("error", "Укажите имя базы в адресе сервера Pilot.");
+
+        login = login?.Trim();
+        if (string.IsNullOrEmpty(login))
+            return Result("error", "Введите логин администратора сервера Pilot.");
+
+        var settings = AppSettings;
+        PilotLogin account;
+        if (!string.IsNullOrEmpty(password))
+            account = new PilotLogin(login, password);
+        else if (accounts.Get(settings, contour) is { } saved && saved.Login == login && !string.IsNullOrEmpty(saved.Password))
+            account = saved;
+        else
+            return Result("error", "Введите пароль для указанного логина.");
+
+        try
+        {
+            await _pilot.VerifyLoginAsync(url, account, ct);
+        }
+        catch (PilotGatewayException ex)
+        {
+            return Result("error", $"Проверка сервера: {ex.Message.Replace(account.Password, "••••", StringComparison.Ordinal)}");
+        }
+
+        try
+        {
+            await _pilot.VerifyDatabaseLoginAsync(url, account, settings.ReportsLicenseType, ct);
+            return Result("ok", "Вход на сервер и в базу выполнен.");
+        }
+        catch (PilotGatewayException ex)
+        {
+            return Result("warn", $"Администратор сервера прошёл проверку. Вход в базу для выкладки модулей и отчётов: {ex.Message.Replace(account.Password, "••••", StringComparison.Ordinal)}");
+        }
+    }
 
     public async Task<IActionResult> OnPostDeployAsync([FromServices] DeployAccounts accounts, CancellationToken ct)
     {
@@ -241,10 +293,11 @@ public class SettingsModel : AppPageModel
         var gitConnected = CurrentSession.GitLabToken is { } token &&
                            string.Equals(token.BaseUrl, location!.BaseUrl, StringComparison.OrdinalIgnoreCase);
 
-        if (Form.StagePilotUrl.Length > 0)
-            CheckResults.Add(("Стейдж", "info", $"Pilot {Form.StagePilotUrl}: проверяется на вкладке «Модули» (вход пользователем базы)."));
+        var environments = Form.Environments.Where(env => env.HasServer);
+        if (ContentReleases.StageEnv(Form) is { } stage)
+            environments = environments.Append(stage);
 
-        var envChecks = Form.Environments.Where(e => e.HasServer).Select(async env =>
+        var envChecks = environments.Select(async env =>
         {
             try
             {

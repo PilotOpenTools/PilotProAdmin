@@ -1,35 +1,38 @@
 @model List<ProAdmin.Settings.DeployAccountInput>
+@{ var checkUrl = ViewData["CheckDeployUrl"] as string; }
 <h2>Служебные учётные записи Pilot для выкладки из GitLab CI</h2>
-<p class="muted small">Сохранённый пароль не показывается: поле пустое, а рядом написано, задан ли он. Пустое поле сохраняет прежний пароль;
-    для замены введите логин и пароль администратора сервера.
+<p class="muted small">Введите логин и пароль администратора сервера Pilot. Если логин тот же, пустое поле сохраняет прежний пароль.
     Модули и отчёты выкладываются входом в базу: если в базе нет пользователя с этим логином, админка создаст его
     с тем же паролем, правами администратора базы и должностью в подразделении «PilotProAdmin» (займёт одну лицензию).</p>
+@if (checkUrl is not null)
+{
+    <p class="muted small">«Проверить связь» проверяет вход на сервер и в базу. Результат появится рядом с учётной записью, настройки сохраняются по кнопке «Сохранить».</p>
+}
 <div class="deploy-accounts">
     @for (var i = 0; i < Model.Count; i++)
     {
         var contour = ProAdmin.Settings.DeployAccounts.Contours[i];
         var title = contour switch { "test" => "Тест", "stage" => "Стейдж", "prod" => "Прод", _ => contour };
         var hasPassword = Model[i].HasPassword;
-        <fieldset class="deploy-account">
+        <fieldset class="deploy-account" data-contour="@contour">
             <legend><span class="env-dot env-@contour" aria-hidden="true"></span>@title</legend>
             <label class="field">
                 <span>Логин</span>
                 <input asp-for="@Model[i].Login" autocomplete="off" />
             </label>
             <label class="field">
-                <span>Пароль
-                    @if (hasPassword)
-                    {
-                        <span class="badge badge-synced">сохранён</span>
-                    }
-                    else
-                    {
-                        <span class="badge badge-differs">не задан</span>
-                    }
-                </span>
+                <span>Пароль <small class="muted" data-password-state>@(hasPassword ? "Есть сохранённый пароль" : "Пароль не задан")</small></span>
                 <input asp-for="@Model[i].Password" type="password" autocomplete="new-password"
                        placeholder="@(hasPassword ? "Оставьте пустым, чтобы не менять" : "Введите пароль")" />
             </label>
+            @if (checkUrl is not null)
+            {
+                <div class="form-actions">
+                    <button class="btn btn-sm" type="button" data-show-password hidden>Показать пароль</button>
+                    <button class="btn btn-sm" type="button" data-check-deploy="@checkUrl" hidden>Проверить связь</button>
+                </div>
+                <p class="alert" role="status" data-deploy-result hidden></p>
+            }
         </fieldset>
     }
 </div>

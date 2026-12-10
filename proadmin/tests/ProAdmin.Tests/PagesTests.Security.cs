@@ -284,6 +284,7 @@ public sealed partial class PagesTests
     [Theory]
     [InlineData("/Settings")]
     [InlineData("/Settings?handler=Check")]
+    [InlineData("/Settings?handler=CheckDeploy")]
     [InlineData("/Migration?handler=Start")]
     [InlineData("/Migration?handler=Plan")]
     [InlineData("/Migration?handler=DeleteSchedule&id=00000000-0000-0000-0000-000000000001")]
@@ -310,6 +311,60 @@ public sealed partial class PagesTests
             var response = await PostForm(client, "/Jobs", url, ("env", "test"), ("Form.GitLabGroupUrl", "не адрес"));
             Assert.NotEqual(HttpStatusCode.Forbidden, response.StatusCode);
         }
+    }
+
+    [Theory]
+    [InlineData(Unreachable + "/entered-stage", true)]
+    [InlineData("", false)]
+    public async Task SettingsCheckUsesTheSubmittedStageAddress(string stageUrl, bool hasStage)
+    {
+        var (id, _) = GitLabOnlySession(admin: true);
+        using var client = ClientFor(id);
+        using var response = await PostForm(client, "/Jobs", "/Settings?handler=Check",
+            ("Form.GitLabGroupUrl", "https://gitlab.example.test/automation"),
+            ("Form.Environments[0].Key", "test"),
+            ("Form.Environments[0].PilotUrl", Unreachable + "/entered-test"),
+            ("Form.StagePilotUrl", stageUrl));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = await Text(response);
+        Assert.Contains($"<li class=\"lvl-warn\"><b>Тест.</b> Pilot {Unreachable}/entered-test:", html);
+        if (hasStage)
+            Assert.Contains($"<li class=\"lvl-warn\"><b>Стейдж.</b> Pilot {stageUrl}: не задана служебная учётная запись контура", html);
+        else
+            Assert.DoesNotContain("<b>Стейдж.</b>", html);
+    }
+
+    [Fact]
+    public async Task SettingsOffersAConnectionCheckForEachDeployAccount()
+    {
+        var (id, _) = GitLabOnlySession(admin: true);
+        using var client = ClientFor(id);
+        var html = WebUtility.HtmlDecode(await client.GetStringAsync("/Settings"));
+
+        Assert.Equal(3, Regex.Matches(html, "data-check-deploy=").Count);
+        Assert.Equal(3, Regex.Matches(html, "data-show-password").Count);
+        foreach (var contour in DeployAccounts.Contours)
+            Assert.Contains($"data-pilot-url=\"{contour}\"", html);
+        Assert.Contains("name=\"Deploy[1].Password\"", html);
+    }
+
+    [Theory]
+    [InlineData("", "PilotProAdmin", "Укажите адрес сервера")]
+    [InlineData(Unreachable, "PilotProAdmin", "Укажите имя базы")]
+    [InlineData(Unreachable + "/entered-stage", "", "Введите логин")]
+    [InlineData(Unreachable + "/entered-stage", "another-admin", "Введите пароль для указанного логина")]
+    public async Task DeployConnectionCheckExplainsWhichInputIsMissing(string address, string login, string message)
+    {
+        var (id, _) = GitLabOnlySession(admin: true);
+        using var client = ClientFor(id);
+        using var response = await PostForm(client, "/Jobs", "/Settings?handler=CheckDeploy",
+            ("contour", "stage"), ("pilotUrl", address), ("login", login));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("error", json.RootElement.GetProperty("level").GetString());
+        Assert.Contains(message, json.RootElement.GetProperty("message").GetString());
     }
 
     /// <summary>Сессия только с входом через GitLab (без входа в Pilot), как в обычной работе админки.</summary>
