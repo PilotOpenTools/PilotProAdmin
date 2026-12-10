@@ -43,7 +43,7 @@ public class SettingsModel : AppPageModel
 
     public async Task<IActionResult> OnPostCheckDeployAsync([FromServices] DeployAccounts accounts,
         [FromForm] string contour, [FromForm] string? pilotUrl, [FromForm] string? login,
-        [FromForm] string? password, CancellationToken ct)
+        [FromForm] string? password, [FromForm] int? licenseType, CancellationToken ct)
     {
         if (!DeployAccounts.Contours.Contains(contour))
             return BadRequest();
@@ -83,12 +83,16 @@ public class SettingsModel : AppPageModel
 
         try
         {
-            await _pilot.VerifyDatabaseLoginAsync(url, account, settings.ReportsLicenseType, ct);
+            var databaseLicense = licenseType is > 0 ? licenseType.Value : AdminSettings.DefaultReportsLicenseType;
+            await _pilot.VerifyDatabaseLoginAsync(url, account, databaseLicense, ct);
             return Result("ok", "Вход на сервер и в базу выполнен.");
         }
         catch (PilotGatewayException ex)
         {
-            return Result("warn", $"Администратор сервера прошёл проверку. Вход в базу для выкладки модулей и отчётов: {ex.Message.Replace(account.Password, "••••", StringComparison.Ordinal)}");
+            var details = ex.Message.Replace(account.Password, "••••", StringComparison.Ordinal);
+            if (ex.Kind == PilotErrorKind.Authentication)
+                details += " Если такого пользователя ещё нет в базе, ProAdmin создаст его при сохранении. Если пользователь уже есть, проверьте его пароль в Pilot-myAdmin.";
+            return Result("warn", $"Администратор сервера прошёл проверку. Вход в базу для выкладки модулей и отчётов: {details}");
         }
     }
 

@@ -3,6 +3,7 @@ document.querySelectorAll('#deploy-accounts [data-check-deploy]').forEach(check 
     const form = check.form;
     const contour = card.dataset.contour;
     const address = form.querySelector(`[data-pilot-url="${contour}"]`);
+    const license = form.elements.namedItem('Form.ReportsLicenseType');
     const login = card.querySelector('input[name$=".Login"]');
     const password = card.querySelector('input[name$=".Password"]');
     const passwordState = card.querySelector('[data-password-state]');
@@ -38,6 +39,7 @@ document.querySelectorAll('#deploy-accounts [data-check-deploy]').forEach(check 
         setResult('');
     }
 
+    license.addEventListener('input', clearResult);
     for (const field of [address, login, password]) {
         field.addEventListener('input', () => {
             clearResult();
@@ -55,8 +57,14 @@ document.querySelectorAll('#deploy-accounts [data-check-deploy]').forEach(check 
             contour,
             pilotUrl: address.value,
             login: login.value,
-            password: password.value
+            password: password.value,
+            licenseType: license.value
         });
+        let timedOut = false;
+        const timeout = setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+        }, 30_000);
 
         try {
             const response = await fetch(check.dataset.checkDeploy, {
@@ -70,8 +78,12 @@ document.querySelectorAll('#deploy-accounts [data-check-deploy]').forEach(check 
             const { message, level } = await response.json();
             if (request === controller) setResult(message, level);
         } catch {
-            if (request === controller) setResult('Не удалось получить результат. Повторите проверку.', 'error');
+            if (request === controller) {
+                setResult(timedOut ? 'Проверка не завершилась за 30 секунд. Повторите попытку.'
+                    : 'Не удалось получить результат. Повторите проверку.', 'error');
+            }
         } finally {
+            clearTimeout(timeout);
             if (request === controller) {
                 request = undefined;
                 check.disabled = false;

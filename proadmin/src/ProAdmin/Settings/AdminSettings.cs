@@ -31,7 +31,8 @@ public sealed class AdminSettings
     /// <summary>
     /// Код лицензии для входа в базу Pilot при работе с отчётами (отчёты - объекты базы, админский API их не видит).
     /// </summary>
-    public int ReportsLicenseType { get; set; } = 100;
+    public const int DefaultReportsLicenseType = 100;
+    public int ReportsLicenseType { get; set; } = DefaultReportsLicenseType;
 
     /// <summary>
     /// Группа GitLab с клиентскими модулями Pilot, например http://localhost:8080/modules. Каждый модуль - проект
@@ -183,7 +184,7 @@ public sealed class AdminSettings
         TaskPattern = string.IsNullOrWhiteSpace(TaskPattern) ? @"KTN-\d+" : TaskPattern.Trim();
         TaskUrlTemplate = (TaskUrlTemplate ?? "").Trim();
         if (ReportsLicenseType <= 0)
-            ReportsLicenseType = 100;
+            ReportsLicenseType = DefaultReportsLicenseType;
         PipelineStartTimeoutSeconds = Math.Clamp(PipelineStartTimeoutSeconds, 15, 3600);
         PipelineTimeoutMinutes = Math.Clamp(PipelineTimeoutMinutes, 1, 24 * 60);
     }
