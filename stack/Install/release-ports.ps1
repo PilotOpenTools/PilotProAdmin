@@ -42,7 +42,7 @@ function Select-ReleasePorts {
         'proadmin:8080' = 'ADMIN_PORT'; 'migration:8080' = 'MIGRATION_PORT'
         'gitlab:80' = 'GITLAB_HTTP_PORT'; 'gitlab:22' = 'GITLAB_SSH_PORT'
         'grafana:3000' = 'GRAFANA_PORT'; 'report-metrics-collector:8080' = 'COLLECTOR_PORT'
-        'prometheus:9090' = 'PROMETHEUS_PORT'; 'loki:3100' = 'LOKI_PORT'
+        'prometheus:9090' = 'PROMETHEUS_PORT'; 'loki:3100' = 'LOKI_PORT'; 'ezrag:8765' = 'RAG_PORT'
         'node-exporter:9100' = 'NODE_EXPORTER_PORT'; 'cadvisor:8080' = 'CADVISOR_PORT'
     }
     foreach ($contour in 'test', 'stage', 'prod') {

@@ -15,12 +15,13 @@
   .\install.ps1 -WithGitLab     # + свой GitLab CE и runner (если у заказчика нет GitLab)
   .\install.ps1 -WithMyAdmin    # + Pilot-myAdmin Web для test и stage
   .\install.ps1 -SkipLoad       # образы из images\ уже загружены
-  .\install.ps1 -Roles prod     # только эти сервисы: prod, test, stage, admin, metrics, gitlab; адреса других машин - в .env
+  .\install.ps1 -Roles prod     # только эти сервисы: prod, test, stage, admin, metrics, gitlab, rag; адреса других машин - в .env
   .\install.ps1 -NoData -PilotDatabases @{ prod = 'D:\Databases.zip\Databases\pilot-ice_ru'; test = 'D:\pilot-ice_ru' }
                                 # чистая установка + база pilot-ice_ru из файловой базы Pilot (папка с base.dbp или .zip)
 #>
 param([string]$FromBackup, [string]$GitLabHost, [string[]]$Roles, [switch]$NoData, [switch]$WithGitLab, [switch]$WithMyAdmin, [switch]$SkipLoad,
-    [switch]$ReleaseInstall, [string]$ReleaseGitLabUrl, [string]$ReleaseGrafanaUrl, [hashtable]$ReleasePilotUrls, [hashtable]$PilotDatabases)
+    [switch]$ReleaseInstall, [string]$ReleaseGitLabUrl, [string]$ReleaseGrafanaUrl, [hashtable]$ReleasePilotUrls, [hashtable]$PilotDatabases,
+    [string]$ReleaseRagUrl, [string]$ReleaseRagKey)
 $ErrorActionPreference = 'Stop'
 # До перехода в папку комплекта: путь к бэкапу может быть относительным.
 if ($FromBackup) { $FromBackup = (Resolve-Path $FromBackup).Path.TrimEnd([char]92, [char]47) }
@@ -560,7 +561,7 @@ $root = (Read-Env $envPath).DATA_ROOT
 if (-not $root) { $root = if ($onLinux) { '/opt/ascon-docker' } else { 'C:/Ascon-Docker' } }
 
 # --- роли этой машины: ключ, затем запись в .env, иначе всё, кроме GitLab ---
-$allRoles = 'prod', 'test', 'stage', 'admin', 'metrics', 'gitlab'
+$allRoles = 'prod', 'test', 'stage', 'admin', 'metrics', 'gitlab', 'rag'
 $rolesSet = (Read-Env $envPath).ROLES
 $roleList = @(@(if ($Roles) { $Roles -split ',' } elseif ($rolesSet) { $rolesSet -split ',' } else { 'prod', 'test', 'stage', 'admin', 'metrics' }) | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
 $unknown = $roleList | Where-Object { $allRoles -notcontains $_ }
@@ -696,6 +697,8 @@ if (-not $restore -and ($roleList -contains 'gitlab') -and (-not $cfg.GITLAB_ROO
 $cfg = Read-Env $envPath
 if (-not $cfg.COLLECTOR_API_KEY) { Write-Warning "COLLECTOR_API_KEY пуст: сборщик статистики принимает данные без ключа. Задайте ключ в .env и пропишите тот же в клиентских модулях." }
 if (-not $cfg.MIGRATION_API_KEY) { Set-EnvValue MIGRATION_API_KEY (New-Secret); $generated += 'MIGRATION_API_KEY' }
+# База знаний (EzRag): ключ доступа заводит машина с ролью rag (на других машинах стенда его вписывают в .env вручную, вместе с RAG_URL).
+if (($roleList -contains 'rag') -and -not $cfg.RAG_ACCESS_KEY) { Set-EnvValue RAG_ACCESS_KEY (New-Secret); $generated += 'RAG_ACCESS_KEY' }
 # Загружаемой базе Pilot нужна своя учётка в RustFS с доступом только к pilot-ice-ru (её заводит шаг «Бакеты RustFS»).
 if ($pilotDbSources.Count) {
     if (-not $cfg.MINIO_PILOT_USER) { Set-EnvValue MINIO_PILOT_USER 'pilot' }
@@ -811,6 +814,19 @@ if ($ReleaseInstall) {
         Set-EnvValue "PILOT_${prefix}_URL" $url
     }
     Set-EnvValue ENV_MAP ":$($ports.STAGE_PILOT_PORT)=stage;:$($ports.TEST_PILOT_PORT)=test;stage=stage;test=test;*=prod"
+    # Уже работающий EzRag, выбранный вопросом установщика: админка подключается к нему сама (сервис ставить не нужно).
+    if ($ReleaseRagUrl) {
+        Set-EnvValue RAG_URL $ReleaseRagUrl
+        if ($ReleaseRagKey) { Set-EnvValue RAG_ACCESS_KEY $ReleaseRagKey }
+    }
+    $cfg = Read-Env $envPath
+}
+# База знаний (EzRag) на этой машине: админка на ней же подключается по имени контейнера, а браузеру и ИИ-клиентам EzRag отдаёт адрес этой машины.
+if ($roleList -contains 'rag') {
+    $cfg = Read-Env $envPath
+    $ragPort = if ($cfg.RAG_PORT) { $cfg.RAG_PORT } else { '8765' }
+    if ($isAdmin -and -not $cfg.RAG_URL) { Set-EnvValue RAG_URL 'http://pilot-ezrag:8765' }
+    if (-not $cfg.RAG_PUBLIC_URL) { Set-EnvValue RAG_PUBLIC_URL "http://localhost:$ragPort" }
     $cfg = Read-Env $envPath
 }
 
@@ -1379,6 +1395,7 @@ if ($myContours) {
 }
 if ($isAdmin)   { Write-Host "  Админка     ${scheme}://localhost:$($cfg.ADMIN_PORT)" -ForegroundColor Green }
 if ($isMetrics) { Write-Host "  Grafana     ${scheme}://localhost:$($cfg.GRAFANA_PORT)" -ForegroundColor Green }
+if ($roleList -contains 'rag') { Write-Host "  База знаний http://localhost:$($cfg.RAG_PORT) (EzRag), ключ доступа - RAG_ACCESS_KEY в $envPath" -ForegroundColor Green }
 if ($WithGitLab) { Write-Host "  GitLab                      http://$($cfg.GITLAB_HOST_IP):$($cfg.GITLAB_HTTP_PORT)" -ForegroundColor Green }
 if ($generated) { Write-Host "Сгенерированы значения в ${envPath}: $($generated -join ', ')" -ForegroundColor Green }
 # Общие настройки Pilot хранятся в базе каждого сервера Pilot: установка их не задаёт, их вписывают вручную

@@ -189,6 +189,8 @@ if (-not $Backup -and $saved.RELEASE_BACKUP -and -not (Test-Path -LiteralPath (J
 $roles = @('admin')
 $gitLabUrl = ''
 $grafanaUrl = ''
+$ragUrl = ''
+$ragKey = ''
 $gitLabHost = ''
 $pilotUrls = @{}
 $pilotDatabases = @{}
@@ -229,6 +231,16 @@ if ($Backup) {
     $statistics = Select-Option 'Статистика. 1 — подключить Grafana, 2 — установить здесь, 3 — позже' @('1', '2', '3')
     if ($statistics -eq '1') { $grafanaUrl = Read-ServiceUrl 'Адрес Grafana' }
     if ($statistics -eq '2') { $roles += 'metrics' }
+    # База знаний для ИИ-ассистентов (EzRag). Образы большие (около 8 ГБ вместе с распознаванием документов): «позже» ничего не скачивает.
+    $knowledge = Select-Option 'База знаний для ИИ-ассистентов (EzRag). 1 — подключить существующую, 2 — установить здесь, 3 — позже' @('1', '2', '3')
+    if ($knowledge -eq '1') {
+        $ragUrl = Read-ServiceUrl 'Адрес EzRag'
+        $secureKey = Read-Host 'Ключ доступа EzRag' -AsSecureString
+        $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureKey)
+        try { $ragKey = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr).Trim() } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+        if (-not $ragKey -or $ragKey -match '\s') { throw 'Укажите ключ доступа EzRag без пробелов.' }
+    }
+    if ($knowledge -eq '2') { $roles += 'rag' }
     foreach ($contour in 'prod', 'test', 'stage') {
         $selection = Select-Option "Pilot ${contour}. 1 — подключить существующий, 2 — установить здесь, 3 — позже" @('1', '2', '3')
         if ($selection -eq '1') { $pilotUrls[$contour] = Read-ServiceUrl "Адрес Pilot $contour (можно с именем базы)" }
@@ -322,6 +334,7 @@ $installArgs = @{
     Roles = $roles; SkipLoad = $true; ReleaseInstall = $true
     ReleaseGitLabUrl = $gitLabUrl; ReleaseGrafanaUrl = $grafanaUrl; ReleasePilotUrls = $pilotUrls
 }
+if ($ragUrl) { $installArgs.ReleaseRagUrl = $ragUrl; $installArgs.ReleaseRagKey = $ragKey }
 if ($gitLabHost) { $installArgs.GitLabHost = $gitLabHost }
 if ($Backup) { $installArgs.FromBackup = $Backup } else { $installArgs.NoData = $true }
 if ($pilotDatabases.Count) { $installArgs.PilotDatabases = $pilotDatabases }

@@ -43,7 +43,7 @@ fresh() {  # новая «папка комплекта» с DATA_ROOT внут�
 install() { PATH="$T/bin:$PATH" bash install.sh "$@" > "$T/install.out" 2>&1; }
 
 echo "== .env установщика, чистая установка: каждая роль и набор по умолчанию"
-for roles in prod test stage admin metrics gitlab prod,test,stage,admin,metrics; do
+for roles in prod test stage admin metrics gitlab rag admin,rag prod,test,stage,admin,metrics,rag; do
   fresh; install --no-data --skip-load --roles "$roles"; rc=$?
   err="$(cfg_ok "$T/work")"; crc=$?
   ok "[ $rc = 0 ] && [ $crc = 0 ]" "роли $roles: установка и compose config проходят ${err:+($err)}"
@@ -64,6 +64,35 @@ for c in prod test stage; do
 done
 fresh; install --no-data --skip-load --roles prod,test,stage
 ok "(cd \"$T/work\" && \"$REAL_DOCKER\" compose config 2>&1) | awk '/^services:/{f=1;next} /^[^ ]/{f=0} f' | grep -c 'image: rustfs/rustfs:1.0.5' | grep -q '^3\$'" "роли prod,test,stage: три сервиса RustFS на одном образе"
+
+echo "== база знаний EzRag: роль rag"
+fresh; install --no-data --skip-load --roles admin,rag; rc=$?
+out="$(cd "$T/work" && "$REAL_DOCKER" compose config 2>&1)"
+key="$(val RAG_ACCESS_KEY)"
+ok "[ $rc = 0 ] && [ -n \"\$key\" ] && val COMPOSE_PROFILES | grep -q 'rag'" "admin,rag: установка проходит, ключ RAG_ACCESS_KEY сгенерирован, профиль rag включён"
+ok "[ \"\$(val RAG_URL)\" = http://pilot-ezrag:8765 ] && [ \"\$(val RAG_PUBLIC_URL)\" = http://localhost:8765 ]" "admin,rag: RAG_URL указывает на контейнер, RAG_PUBLIC_URL - на эту машину"
+b="$(echo "$out" | svc ezrag)"
+ok "echo \"\$b\" | grep -q 'image: ghcr.io/mahach666/ezrag:0.1.0\$' && echo \"\$b\" | grep -q 'container_name: pilot-ezrag\$'" "ezrag: образ ghcr.io/mahach666/ezrag:0.1.0, контейнер pilot-ezrag"
+ok "echo \"\$b\" | grep -q \"EZRAG_TOKEN: \$key\\$\" && echo \"\$b\" | grep -q 'EZRAG_DOCLING_URL: http://pilot-ezrag-docling:5001'" "ezrag: ключ доступа из RAG_ACCESS_KEY, адрес Docling"
+ok "echo \"\$b\" | grep -q 'host_ip: 127.0.0.1' && echo \"\$b\" | grep -q 'published: \"8765\"' && echo \"\$b\" | grep -q 'target: 8765'" "ezrag: порт 8765 слушает только эту машину"
+ok "echo \"\$b\" | grep -q 'source: ezrag_data' && echo \"\$b\" | grep -q 'target: /data' && ! echo \"\$b\" | grep -q 'type: bind'" "ezrag: данные в именованном томе ezrag_data"
+ok "echo \"\$out\" | awk '/^volumes:/{f=1;next} f&&/^[^ ]/{exit} f' | grep -q '^  ezrag_data:\$'" "том ezrag_data объявлен в volumes"
+d="$(echo "$out" | svc ezrag-docling)"
+ok "[ -n \"\$d\" ] && echo \"\$d\" | grep -q 'image: ghcr.io/mahach666/ezrag-docling:0.1.0\$' && ! echo \"\$d\" | grep -q 'published:'" "docling: образ ezrag-docling, наружу порт не публикуется"
+a="$(echo "$out" | svc proadmin)"
+ok "echo \"\$a\" | grep -q 'App__Rag__Url: http://pilot-ezrag:8765' && echo \"\$a\" | grep -q \"App__Rag__ApiKey: \$key\\$\" && echo \"\$a\" | grep -q 'App__Rag__PublicUrl: http://localhost:8765'" "proadmin: адрес, внешний адрес и ключ EzRag переданы админке"
+install --no-data --skip-load --roles admin,rag
+ok "[ \"\$(val RAG_ACCESS_KEY)\" = \"\$key\" ]" "повторная установка ключ не меняет"
+printf 'RAG_BIND=0.0.0.0\nRAG_PORT=8800\n' >> .env
+ok "(cd \"$T/work\" && \"$REAL_DOCKER\" compose config 2>&1) | svc ezrag | grep -q 'host_ip: 0.0.0.0' && (cd \"$T/work\" && \"$REAL_DOCKER\" compose config 2>&1) | svc ezrag | grep -q 'published: \"8800\"'" "RAG_BIND и RAG_PORT меняют адрес и порт"
+fresh; install --no-data --skip-load --roles rag
+printf 'INTERNAL_BIND=10.0.0.7\n' >> .env
+ok "(cd \"$T/work\" && \"$REAL_DOCKER\" compose config 2>&1) | svc ezrag | grep -q 'host_ip: 10.0.0.7'" "роль rag на отдельной машине: порт слушает INTERNAL_BIND"
+ok "[ -z \"\$(val RAG_URL)\" ] && [ -n \"\$(val RAG_ACCESS_KEY)\" ]" "rag без admin: RAG_URL не задаётся, ключ создаётся"
+fresh; install --no-data --skip-load --roles prod,admin
+out="$(cd "$T/work" && "$REAL_DOCKER" compose config 2>&1)"
+ok "! echo \"\$out\" | grep -q 'pilot-ezrag:' && ! echo \"\$out\" | grep -q 'EZRAG_TOKEN' && [ -z \"\$(val RAG_ACCESS_KEY)\" ] && [ -z \"\$(val RAG_URL)\" ]" "без роли rag: сервисов EzRag нет, ключ и адрес не заводятся"
+ok "echo \"\$out\" | svc proadmin | grep -Eq 'App__Rag__(Url|ApiKey): \"\"\$' && ! echo \"\$out\" | svc proadmin | grep -Eq 'App__Rag__(Url|ApiKey): [^\"]'" "без роли rag: админке адрес и ключ EzRag пустые (раздел появится после подключения)"
 
 echo "== независимый выбор внешних сервисов"
 fresh; cp .env.example .env

@@ -18,6 +18,7 @@
 | `gitlab` | `gitlab`, `gitlab-runner` |
 | `metrics` | `prometheus`, `node-exporter`, `cadvisor`, `loki`, `promtail`, `grafana`, `automation-metrics-test`, `automation-metrics-stage`, `report-metrics-collector` |
 | `prod`, `test`, `stage` | `postgres-<контур>`, `rustfs-<контур>`, `pilot-server-<контур>`; у прода ещё `pilot-web-myadmin-prod` |
+| `rag` | `pilot-ezrag` (:8765, по умолчанию только 127.0.0.1), `pilot-ezrag-docling` (порт наружу не публикуется). Данные EzRag лежат в томе `<проект>_ezrag_data`, в копию переноса не входят |
 
 Базы PostgreSQL, базы и лицензии Pilot, данные админки лежат в `DATA_ROOT` (по умолчанию `data` в папке установки). Файлы Pilot (S3) RustFS хранит в именованном томе Docker `<проект>_rustfs_<контур>`, а не в папке хоста: на Windows папка хоста подключается к контейнеру через 9p, и на ней RustFS не завершает составную загрузку больших файлов (`NoSuchKey`). Подробности — в `Install/README.md`.
 
@@ -25,7 +26,7 @@
 
 ## Версии образов
 
-Сторонние образы закреплены версией и digest (`name:tag@sha256:…`) в `Install/docker-compose.yml`, в `FROM` наших Dockerfile и в шаблонах CI. Новая версия приходит только правкой этих строк. Исключение — RustFS (`rustfs/rustfs:1.0.5`): у образа, загруженного через `docker load`, `RepoDigest` может не быть, поэтому он закреплён тегом. Дайджест индекса для сверки указан в комментарии к сервису rustfs в `Install/docker-compose.yml`.
+Сторонние образы закреплены версией и digest (`name:tag@sha256:…`) в `Install/docker-compose.yml`, в `FROM` наших Dockerfile и в шаблонах CI. Новая версия приходит только правкой этих строк. Исключения — образы EzRag и Docling (`ghcr.io/mahach666/ezrag`, `ghcr.io/mahach666/ezrag-docling`, роль `rag`): их публикует автор EzRag, закреплены тегом `0.1.0` (`RAG_IMAGE`, `RAG_DOCLING_IMAGE`), и RustFS (`rustfs/rustfs:1.0.5`): у образа, загруженного через `docker load`, `RepoDigest` может не быть, поэтому он закреплён тегом. Дайджест индекса для сверки указан в комментарии к сервису rustfs в `Install/docker-compose.yml`.
 
 **Обновление Pilot-Server.** Сначала снимите резервную копию и поменяйте образ на тесте:
 

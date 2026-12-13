@@ -20,6 +20,9 @@
 | `admin` | Веб-админка `pilot-proadmin`, сервис миграции `pilot-migration` | 5300 |
 | `metrics` | Grafana, Prometheus, Loki, сборщик статистики | Grafana 3000, сборщик 5310 |
 | `gitlab` | GitLab CE, GitLab Runner | 8080, ssh 2224 |
+| `rag` | База знаний: EzRag (`pilot-ezrag`) и Docling (`pilot-ezrag-docling`) | EzRag 8765, по умолчанию только 127.0.0.1 (`RAG_BIND`); Docling снаружи недоступен |
+
+Роль `rag` в набор по умолчанию не входит: её выбирают вопросом установщика, ключом `-Roles` или записью `rag` в `ROLES` в `.env`. Установщик создаёт `RAG_ACCESS_KEY`, а на машине с `admin` задаёт `RAG_URL` и `RAG_PUBLIC_URL`, и вкладка «База знаний» подключается сама. Существующий EzRag подключают без роли: `RAG_URL` и `RAG_ACCESS_KEY` в `.env` (для `install.ps1` релиза это же спрашивает установщик). Модели EzRag настраивает на своей странице, том `ezrag_data` в резервную копию стенда не входит. Подробности — в [«Установке стенда»](docs/installation.md#база-знаний-ezrag).
 
 Служебные порты PostgreSQL, RustFS, миграции, Prometheus и Loki по умолчанию открыты только на самой машине. Без ключа `-Roles` на машину ставится всё, кроме GitLab: он добавляется ключом `-WithGitLab` или вместе с данными из `data`.
 
