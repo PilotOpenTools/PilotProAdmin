@@ -1,0 +1,98 @@
+@model ProAdmin.Pages.Rag.IndexModel
+@using ProAdmin.Rag
+@{
+    var pending = Model.Status?.Counts.Pending ?? 0;
+    var busy = Model.Status is { } s && (s.Busy || s.Counts.Running > 0);
+}
+<section class="card" id="files">
+    <h2>Файлы <span class="muted small">@RagTexts.Plural(Model.Files.Count, "файл", "файла", "файлов")</span></h2>
+    <form method="post" id="rag-files-form">
+        @if (Model.IsAdmin)
+        {
+            <div class="rag-toolbar">
+                <button class="btn btn-primary" type="submit" asp-page-handler="Index" name="mode" value="pending" disabled="@(pending == 0)">
+                    Индексировать новые@(pending > 0 ? $" ({pending})" : "")
+                </button>
+                <button class="btn" type="submit" asp-page-handler="Index" name="mode" value="selected" disabled="@(Model.Files.Count == 0)">Переиндексировать отмеченные</button>
+                <button class="btn" type="submit" asp-page-handler="Index" name="mode" value="all" disabled="@(Model.Files.Count == 0)"
+                        data-confirm="Переиндексировать всю библиотеку (@RagTexts.Plural(Model.Files.Count, "файл", "файла", "файлов"))? Это может занять много времени, а если подключены платные модели, стоить денег.">Переиндексировать всё</button>
+                @if (busy)
+                {
+                    <button class="btn" type="submit" asp-page-handler="Cancel">Остановить индексацию</button>
+                }
+                <button class="btn btn-danger" type="submit" asp-page-handler="Delete" disabled="@(Model.Files.Count == 0)"
+                        data-confirm="Удалить отмеченные файлы из библиотеки? Исходные файлы и их индекс будут удалены, восстановить их можно только повторной загрузкой.">Удалить отмеченные</button>
+            </div>
+        }
+        @if (Model.Files.Count == 0)
+        {
+            <p class="muted">Библиотека пуста.@(Model.IsAdmin ? " Перетащите файлы в область выше." : "")</p>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="table rag-table">
+                    <thead>
+                        <tr>
+                            @if (Model.IsAdmin)
+                            {
+                                <th class="rag-check"><input type="checkbox" data-rag-all aria-label="Отметить все файлы" /></th>
+                            }
+                            <th>Файл</th>
+                            <th>Тип</th>
+                            <th class="num">Размер</th>
+                            <th>Состояние</th>
+                            <th class="num">Стр.</th>
+                            <th class="num">Фрагм.</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var file in Model.Files)
+                        {
+                            var slash = file.Name.LastIndexOf('/');
+                            var dir = slash >= 0 ? file.Name[..(slash + 1)] : "";
+                            var name = slash >= 0 ? file.Name[(slash + 1)..] : file.Name;
+                            var (label, css) = RagTexts.Status(file.Status);
+                            <tr>
+                                @if (Model.IsAdmin)
+                                {
+                                    <td class="rag-check"><input type="checkbox" name="ids" value="@file.Id" aria-label="Отметить @file.Name" /></td>
+                                }
+                                <td class="rag-name">
+                                    @if (dir.Length > 0) {<span class="muted">@dir</span>}<a href="/Rag/File/@file.Id">@name</a>
+                                </td>
+                                <td>@RagTexts.Kind(file.Kind)</td>
+                                <td class="num">@RagTexts.Size(file.Size)</td>
+                                <td>
+                                    <span class="badge @css">@if (file.IsBusy) {<span class="spinner"></span>}@label</span>
+                                    @if (file.Status == "working" && file.Stage.Length > 0)
+                                    {
+                                        <div class="muted small">@RagTexts.Stage(file.Stage)</div>
+                                    }
+                                    @if (file.Error.Length > 0)
+                                    {
+                                        <div class="rag-error small">@RagTexts.Error(file.Error)</div>
+                                    }
+                                    @if (file.Status == "indexed" && file.ListWarnings.ToList() is { Count: > 0 } notes)
+                                    {
+                                        <details class="rag-notes">
+                                            <summary>Примечания: @notes.Count</summary>
+                                            <ul>
+                                                @foreach (var warning in notes)
+                                                {
+                                                    <li>@RagTexts.Warning(warning)</li>
+                                                }
+                                            </ul>
+                                        </details>
+                                    }
+                                </td>
+                                <td class="num">@(file.Pages > 0 ? file.Pages.ToString() : "")</td>
+                                <td class="num">@(file.Status == "indexed" ? file.Chunks.ToString() : "")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </form>
+</section>

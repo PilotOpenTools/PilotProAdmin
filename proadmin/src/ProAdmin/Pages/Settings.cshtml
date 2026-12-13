@@ -1,5 +1,6 @@
 @page
 @model SettingsModel
+@inject ProAdmin.Rag.RagConnectionStore RagStore
 @{
     ViewData["Title"] = "Настройки";
 }
@@ -18,6 +19,7 @@
     <a class="action-link" href="#deploy-accounts">Служебные учётные записи</a>
     <a class="action-link" href="#libraries">Библиотеки</a>
     <a class="action-link" href="#stats">Статистика</a>
+    <a class="action-link" href="#rag">База знаний</a>
 </nav>
 <partial name="_ProdAdminBanner" model="Model" />
 
@@ -280,6 +282,29 @@
             <span>Адрес Grafana</span>
             <input asp-for="Form.GrafanaUrl" type="url" placeholder="http://localhost:3000" />
         </label>
+    </section>
+
+    <section class="card" id="rag">
+        <h2>База знаний (EzRag)</h2>
+        <p class="muted small">
+            Документы организации для ИИ-ассистентов: загрузка, индексация и проверка поиска в самой админке, выдача ассистентам по MCP.
+            Сервис EzRag ставится вместе со стендом или подключается уже работающий.
+        </p>
+        @if (RagStore.Current is { } rag)
+        {
+            <p>Подключён: <code>@rag.Url</code> <span class="muted small">(@(rag.Source == ProAdmin.Rag.RagSource.Environment ? "задан при установке" : "сохранён в настройках"))</span></p>
+            <div class="btn-row">
+                <a class="btn" href="/Rag">Открыть «База знаний»</a>
+                <a class="btn btn-ghost" href="/Rag/Connection">Подключение</a>
+            </div>
+        }
+        else
+        {
+            <p class="muted">Не подключена: раздела «База знаний» в меню нет.</p>
+            <div class="btn-row">
+                <a class="btn" href="/Rag/Connection">Подключить EzRag</a>
+            </div>
+        }
     </section>
 
     <div class="form-actions settings-actions">
