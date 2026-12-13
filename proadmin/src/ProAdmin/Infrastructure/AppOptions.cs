@@ -39,6 +39,9 @@ public sealed class AppOptions
     /// <summary>Сервис миграции данных между контурами (раздел «Миграция»).</summary>
     public MigrationServiceOptions Migration { get; set; } = new();
 
+    /// <summary>База знаний: сервис EzRag (раздел «База знаний»). Не задан - раздела нет, пока EzRag не подключён в «Настройках».</summary>
+    public RagServiceOptions Rag { get; set; } = new();
+
     /// <summary>Начальные общие настройки - применяются, пока data/settings.json ещё не создан.</summary>
     public DefaultSettingsOptions Defaults { get; set; } = new();
 
@@ -131,6 +134,20 @@ public sealed class MigrationServiceOptions
     public string? Url { get; set; }
 
     /// <summary>Ключ API - тот же, что MIGRATION_API_KEY у сервиса.</summary>
+    public string? ApiKey { get; set; }
+
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(Url) && !string.IsNullOrWhiteSpace(ApiKey);
+}
+
+public sealed class RagServiceOptions
+{
+    /// <summary>Адрес сервиса EzRag, каким его видит админка, например http://ezrag:8765.</summary>
+    public string? Url { get; set; }
+
+    /// <summary>Адрес для браузеров и ИИ-клиентов (MCP), если он отличается от <see cref="Url"/>. Пусто - тот же.</summary>
+    public string? PublicUrl { get; set; }
+
+    /// <summary>Ключ доступа EzRag - тот же, что EZRAG_TOKEN у сервиса.</summary>
     public string? ApiKey { get; set; }
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(Url) && !string.IsNullOrWhiteSpace(ApiKey);

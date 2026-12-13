@@ -2,6 +2,7 @@
 @inject SessionVault Vault
 @inject SettingsStore Store
 @inject Microsoft.Extensions.Options.IOptions<ProAdmin.Infrastructure.AppOptions> AppOptions
+@inject ProAdmin.Rag.RagConnectionStore RagStore
 @{
     var session = User.Identity?.IsAuthenticated == true ? Vault.Get(User.FindFirst(SessionVault.SidClaim)?.Value) : null;
     var settings = Store.Current;
@@ -80,6 +81,10 @@
                     @if (ProAdmin.Pages.SetupModel.TryWebUrl(settings.GrafanaUrl, out var grafanaUrl))
                     {
                         <a href="@grafanaUrl" rel="noreferrer">Статистика Grafana</a>
+                    }
+                    @if (RagStore.IsConfigured)
+                    {
+                        <a href="/Rag" aria-current="@(section == "rag" ? "page" : null)" title="Документы для ИИ-ассистентов: загрузка, индексация, проверка поиска, подключение по MCP">База знаний</a>
                     }
                     <a href="/Jobs" aria-current="@(section == "jobs" ? "page" : null)">Операции</a>
                     @if (!githubMode)

@@ -70,6 +70,8 @@ builder.Services.AddRazorPages(options =>
     options.Conventions.AllowAnonymousToPage("/Process");
     // Запись в общих настройках, миграции и настройках серверов - только администратору админки.
     options.Conventions.AddFolderApplicationModelConvention("/Migration", model => model.Filters.Add(new ProAdmin.Pages.ProdAdminOnlyFilter()));
+    // База знаний (EzRag): смотреть и искать может каждый вошедший, загружать, удалять, индексировать и менять подключение - администратор.
+    options.Conventions.AddFolderApplicationModelConvention("/Rag", model => model.Filters.Add(new ProAdmin.Pages.ProdAdminOnlyFilter()));
     options.Conventions.AddPageApplicationModelConvention("/Servers/Index", model => model.Filters.Add(new ProAdmin.Pages.ProdAdminOnlyFilter()));
     options.Conventions.AddPageApplicationModelConvention("/Settings", model => model.Filters.Add(
         new ProAdmin.Pages.ProdAdminOnlyFilter("Libraries")));
@@ -104,6 +106,14 @@ builder.Services.AddHttpClient(ProAdmin.Modules.OpenToolsReleases.ClientName, cl
     .AddHttpMessageHandler(() => new ProAdmin.Modules.GitHubRedirectHandler());
 
 builder.Services.AddHttpClient("migration", client => client.Timeout = TimeSpan.FromMinutes(5));
+// EzRag: ответы на команды и поиск - не дольше минуты (поиск по смыслу ходит ещё и к модели), без переходов по редиректам:
+// ключ доступа не должен уйти на другой адрес. Загрузка файла идёт потоком и ограничена только обрывом запроса.
+builder.Services.AddHttpClient(ProAdmin.Rag.RagClient.ClientName, client => client.Timeout = TimeSpan.FromSeconds(60))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient(ProAdmin.Rag.RagClient.UploadClientName, client => client.Timeout = Timeout.InfiniteTimeSpan)
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddSingleton<ProAdmin.Rag.RagConnectionStore>();
+builder.Services.AddSingleton<ProAdmin.Rag.RagClient>();
 builder.Services.AddSingleton<ProAdmin.Migration.MigrationClient>();
 builder.Services.AddSingleton(new NetworkAddressMapper(appOptions.LocalhostAlias));
 builder.Services.AddSingleton(new ProAdmin.Infrastructure.AuthFailureLimiter());
