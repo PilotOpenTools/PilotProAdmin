@@ -6,6 +6,7 @@
 # Профили - это роли машины. На одной машине включены все, на разных - только свои (install -Roles, COMPOSE_PROFILES в .env):
 #   prod, test, stage - контур Pilot: Pilot-Server, PostgreSQL, RustFS (+ сборщик автоматизаций на test и stage)
 #   admin             - веб-админка и миграция
+#   rag               - база знаний EzRag (+ Docling для PDF, сканов и Office): веб-админка управляет ею в разделе «База знаний»
 #   metrics           - Grafana, Prometheus, Loki, сборщик статистики
 #   gitlab            - GitLab CE + runner
 #   agents            - node-exporter, cAdvisor, Promtail: на каждой машине, с которой снимаем нагрузку и логи
@@ -305,6 +306,11 @@ services:
       # Внутри одного проекта миграция доступна по имени контейнера.
       App__Migration__Url: http://pilot-migration:8080
       App__Migration__ApiKey: ${MIGRATION_API_KEY:?Задайте MIGRATION_API_KEY в .env}
+      # База знаний (EzRag): адрес для админки, адрес для браузеров и ИИ-клиентов, ключ доступа. Пусто - раздел «База знаний» появится
+      # после подключения на странице «Подключение». Сохранённое там важнее значений отсюда.
+      App__Rag__Url: ${RAG_URL:-}
+      App__Rag__PublicUrl: ${RAG_PUBLIC_URL:-}
+      App__Rag__ApiKey: ${RAG_ACCESS_KEY:-}
       # Выкладка модулей из GitLab CI: свой ключ на контур и служебные учётки Pilot. Пустой ключ контура - выкладка в него выключена.
       # Старый общий MODULES_DEPLOY_KEY принимается только для test и только если ключ test не задан.
       App__CiDeploy__ApiKey: ${MODULES_DEPLOY_KEY:-}
@@ -394,6 +400,41 @@ services:
       - ${DATA_ROOT:-C:/Ascon-Docker}/import:/mnt/import:ro
       - ${DATA_ROOT:-C:/Ascon-Docker}/export:/mnt/export
     networks: [default, pilot-prod, pilot-test, pilot-stage]
+
+  # ================================================================ база знаний
+  # EzRag (https://github.com/mahach666/EzRag): документы для ИИ-ассистентов, индекс и MCP. Данные - в именованном томе ezrag_data
+  # (SQLite не любит бинд-маунт папки Windows). Без ключа EzRag сам выдаёт случайный и пишет его в журнал, но установка задаёт
+  # RAG_ACCESS_KEY, чтобы админка знала ключ. Порт по умолчанию слушает только эту машину (или INTERNAL_BIND): чтобы ассистенты
+  # с других компьютеров подключались, задайте RAG_BIND=0.0.0.0 (ключ доступа обязателен всегда).
+  ezrag:
+    image: ${RAG_IMAGE:-ghcr.io/mahach666/ezrag:0.1.0}
+    container_name: pilot-ezrag
+    profiles: [rag]
+    restart: unless-stopped
+    ports: ["${RAG_BIND:-${INTERNAL_BIND:-127.0.0.1}}:${RAG_PORT:-8765}:8765"]
+    environment:
+      EZRAG_TOKEN: ${RAG_ACCESS_KEY:-}
+      EZRAG_DOCLING_URL: http://pilot-ezrag-docling:5001
+      # Модели поиска по смыслу и описания картинок задаются на странице самого EzRag («Открыть EzRag» в разделе «База знаний»).
+    volumes:
+      - ezrag_data:/data
+    # Модель на этой же машине (Ollama и подобные) доступна по host.docker.internal.
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    depends_on: [ezrag-docling]
+    networks: [default]
+
+  # Читает PDF, Word, Excel, PowerPoint, HTML и сканы. Наружу не публикуется: к нему ходит только EzRag. Модели зашиты в образ,
+  # первый запуск занимает около двух минут. EzRag работает и без него (текст, код, чертежи, PDF с текстом), остальное помечает в списке файлов.
+  ezrag-docling:
+    image: ${RAG_DOCLING_IMAGE:-ghcr.io/mahach666/ezrag-docling:0.1.0}
+    container_name: pilot-ezrag-docling
+    profiles: [rag]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    networks: [default]
 
   report-metrics-collector:
     image: ${RELEASE_REPORT_METRICS_IMAGE:-pilot-report-metrics:latest}
@@ -644,6 +685,7 @@ services:
       monitoring: {aliases: [loki]}
 
 volumes:
+  ezrag_data:
   prometheus_data:
   loki_data:
   grafana_data:

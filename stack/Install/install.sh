@@ -6,7 +6,7 @@
 # данные восстанавливаются один раз и только в пустой DATA_ROOT (метка DATA_ROOT/.installed). --no-data - чистая установка.
 # DATA_ROOT на Linux по умолчанию /opt/ascon-docker, другой путь задаётся в .env.
 # .env и PASSWORDS.md получают права 600, каталоги с секретами в DATA_ROOT закрываются от остальных пользователей.
-# --roles - только эти сервисы: prod, test, stage, admin, metrics, gitlab; адреса других машин - в .env.
+# --roles - только эти сервисы: prod, test, stage, admin, metrics, gitlab, rag; адреса других машин - в .env.
 # Хранилище файлов - RustFS, его данные лежат в именованном томе Docker (<проект>_rustfs_<контур>), не в DATA_ROOT.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
@@ -101,7 +101,7 @@ ROLES_CHOSEN=1
 [ -n "$ROLES" ] || ROLES="$(cfg ROLES)"
 ROLES="$(printf '%s' "$ROLES" | tr -d ' \t')"
 if [ -z "$ROLES" ]; then ROLES=prod,test,stage,admin,metrics; ROLES_CHOSEN=0; fi
-for r in $(printf '%s' "$ROLES" | tr ',' ' '); do case "$r" in prod|test|stage|admin|metrics|gitlab) ;; *) echo "Неизвестная роль: $r. Допустимо: prod, test, stage, admin, metrics, gitlab"; exit 1 ;; esac; done
+for r in $(printf '%s' "$ROLES" | tr ',' ' '); do case "$r" in prod|test|stage|admin|metrics|gitlab|rag) ;; *) echo "Неизвестная роль: $r. Допустимо: prod, test, stage, admin, metrics, gitlab, rag"; exit 1 ;; esac; done
 has_role() { case ",$ROLES," in *,"$1",*) return 0 ;; *) return 1 ;; esac; }
 if [ "$GITLAB" = 1 ] && ! has_role gitlab; then ROLES="$ROLES,gitlab"; fi
 MY_CONTOURS=""; for c in prod test stage; do if has_role "$c"; then MY_CONTOURS="$MY_CONTOURS $c"; fi; done
@@ -210,6 +210,14 @@ if [ "$RESTORE" = 0 ] && has_role gitlab; then
 fi
 if [ -z "$(cfg COLLECTOR_API_KEY)" ]; then echo "! COLLECTOR_API_KEY пуст: сборщик статистики принимает данные без ключа. Задайте ключ в .env и пропишите тот же в клиентских модулях."; fi
 fill_secret MIGRATION_API_KEY || true
+# База знаний (EzRag): ключ доступа заводит машина с ролью rag (на других машинах стенда его вписывают в .env вручную, вместе с RAG_URL).
+# Админка на той же машине подключается по имени контейнера, а браузеру и ИИ-клиентам EzRag отдаёт адрес на этой машине.
+if has_role rag; then
+  fill_secret RAG_ACCESS_KEY || true
+  if has_role admin && [ -z "$(cfg RAG_URL)" ]; then env_set RAG_URL "http://pilot-ezrag:8765"; fi
+  RAG_PORT_NOW="$(cfg RAG_PORT)"; RAG_PORT_NOW="${RAG_PORT_NOW:-8765}"
+  if [ -z "$(cfg RAG_PUBLIC_URL)" ]; then env_set RAG_PUBLIC_URL "http://localhost:$RAG_PORT_NOW"; fi
+fi
 # Ключи выкладки из CI - отдельные на контур. Старый общий ключ становится ключом test, для stage и prod создаются новые.
 if has_role admin; then
   if [ -n "$(cfg MODULES_DEPLOY_KEY)" ] && [ -z "$(cfg MODULES_DEPLOY_KEY_TEST)" ]; then
@@ -765,6 +773,7 @@ echo "Готово. Роли машины: $ROLES."
 for pair in prod:5546 test:5547 stage:5549; do if has_role "${pair%%:*}"; then echo "Pilot ${pair%%:*}: порт ${pair#*:}"; fi; done
 if has_role admin; then echo "Админка: $SCHEME, порт ${ADMIN_PORT:-5300}"; fi
 if has_role metrics; then echo "Grafana: $SCHEME, порт ${GRAFANA_PORT:-3000}"; fi
+if has_role rag; then echo "База знаний (EzRag): http, порт ${RAG_PORT_NOW:-8765}, ключ доступа - RAG_ACCESS_KEY в $(pwd)/.env"; fi
 if [ "$GITLAB" = 1 ]; then echo "GitLab: http://$(cfg GITLAB_HOST_IP):$(cfg GITLAB_HTTP_PORT)"; fi
 if [ -n "$GENERATED" ]; then echo "Сгенерированы значения в $(pwd)/.env:$GENERATED"; fi
 # Общие настройки Pilot хранятся в базе каждого сервера Pilot: установка их не задаёт, их вписывают вручную
