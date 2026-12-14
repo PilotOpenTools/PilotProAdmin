@@ -10,7 +10,7 @@ namespace ProAdmin.Rag;
 public sealed class RagServiceException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>
-/// HTTP-клиент EzRag (REST /api/*). Библиотеку хранит и индексирует сам EzRag; админка - интерфейс управления.
+/// HTTP-клиент EzRag (REST /api/*). Файлы и индекс хранит сам EzRag; админка - интерфейс управления.
 /// Ключ доступа остаётся на стороне сервера админки и в браузер не отдаётся (кроме администратору на странице подключения).
 /// </summary>
 public sealed class RagClient(IHttpClientFactory factory, RagConnectionStore store, NetworkAddressMapper network)
@@ -34,6 +34,20 @@ public sealed class RagClient(IHttpClientFactory factory, RagConnectionStore sto
     public Task<RagStatus> GetStatusAsync(CancellationToken ct) => GetAsync<RagStatus>("api/status", ct);
 
     public Task<List<RagFile>> ListFilesAsync(CancellationToken ct) => GetAsync<List<RagFile>>("api/files", ct);
+
+    /// <summary>Правила, которые EzRag отдаёт моделям; null - сервис старой версии режимов документов не знает.</summary>
+    public async Task<RagRulesView?> GetRulesAsync(CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Get, "api/rules", null, ClientName, ct);
+        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+            return null;
+        await EnsureOk(response, ct);
+        return RagRulesView.From(await response.Content.ReadFromJsonAsync<JsonElement>(Json, ct));
+    }
+
+    /// <summary>Переводит файлы в режим <c>rule</c> или <c>reference</c>; возвращает, у скольких режим изменился.</summary>
+    public async Task<int> SetModeAsync(IReadOnlyCollection<long> ids, string mode, CancellationToken ct) =>
+        (await SendJsonAsync<ModeAnswer>(HttpMethod.Post, "api/files/mode", new { ids, mode }, ct)).Changed;
 
     public async Task<RagSettingsView> GetSettingsAsync(CancellationToken ct) =>
         RagSettingsView.From(await GetAsync<JsonElement>("api/settings", ct));
@@ -67,7 +81,7 @@ public sealed class RagClient(IHttpClientFactory factory, RagConnectionStore sto
 
     /// <summary>
     /// Передаёт файл EzRag потоком, не складывая его в память и на диск админки. <paramref name="name"/> - имя вместе с папками
-    /// (<c>ГОСТ/21.101.pdf</c>): так файл появится в библиотеке.
+    /// (<c>ГОСТ/21.101.pdf</c>): так файл появится в базе знаний.
     /// </summary>
     public async Task<RagUploadResult> UploadAsync(string name, Stream body, long? length, CancellationToken ct)
     {
@@ -189,6 +203,7 @@ public sealed class RagClient(IHttpClientFactory factory, RagConnectionStore sto
     private sealed class SearchAnswer { public List<RagHit> Hits { get; set; } = []; }
     private sealed class QueuedAnswer { public int Queued { get; set; } }
     private sealed class DeletedAnswer { public int Deleted { get; set; } }
+    private sealed class ModeAnswer { public int Changed { get; set; } }
     private sealed class KeyAnswer { public string Key { get; set; } = ""; }
     private sealed class UploadAnswer { public List<UploadItem> Results { get; set; } = []; }
 

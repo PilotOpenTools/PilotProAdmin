@@ -4,20 +4,31 @@
 @using ProAdmin.Rag
 @{
     ViewData["Title"] = "База знаний";
+    var ready = Model.Configured && Model.ServiceError is null;
+    var browserUrl = Model.Connection is { } connection ? SafeUrl.Http(connection.BrowserUrl) : null;
 }
 <div class="page-head">
-    <div>
-        <h1>База знаний</h1>
-        <p class="muted">Документы организации для ИИ-ассистентов: регламенты, ГОСТы, примеры кода, чертежи. Файлы загружаются сюда, индексируются сервисом <b>EzRag</b> и отдаются ассистентам по MCP.</p>
-    </div>
-    <div class="btn-row rag-head-actions">
-        @if (Model.Connection is { } connection && SafeUrl.Http(connection.BrowserUrl) is { } openUrl)
+    <h1>База знаний</h1>
+    <div class="head-actions">
+        @if (ready && Model.IsAdmin)
         {
-            <a class="btn" href="@openUrl" target="_blank" rel="noreferrer">Открыть EzRag</a>
+            <label class="btn btn-sm btn-primary" title="Один или несколько файлов: PDF, Word, Excel, PowerPoint, текст и код, чертежи DXF и DWG, изображения">Загрузить файлы<input type="file" id="rag-pick-files" multiple hidden></label>
+            <label class="btn btn-sm" title="Папка целиком: имена папок сохраняются как часть имени файла">Загрузить папку<input type="file" id="rag-pick-folder" webkitdirectory hidden></label>
         }
-        <a class="btn btn-ghost" href="/Rag/Connection">Подключение</a>
+        @if (browserUrl is not null)
+        {
+            <a class="action-link" href="@browserUrl" target="_blank" rel="noreferrer" title="Собственная страница EzRag: адреса и ключи моделей, расширенные настройки">Открыть EzRag</a>
+        }
+        @if (Model.Configured)
+        {
+            <a class="action-link" href="/Rag/Connection">Подключение</a>
+        }
     </div>
 </div>
+<p class="muted">
+    Документы организации для ИИ-ассистентов: регламенты, ГОСТы, примеры кода, чертежи. Файлы хранит и индексирует сервис EzRag,
+    а ассистенты читают их по MCP. Правила модель получает в каждой сессии, справочные документы находит поиском.
+</p>
 
 @if (!Model.Configured)
 {
@@ -42,132 +53,127 @@
     </div>
 }
 
-<partial name="_RagStatus" model="Model" />
-
-@if (Model.IsAdmin)
-{
-    <section class="card" id="upload" data-max-mb="@(Model.Status?.MaxUploadMb ?? 0)">
-        <h2>Загрузить файлы</h2>
-        <form id="rag-upload-form" method="post" asp-page-handler="Upload" hidden></form>
-        <div class="rag-drop" id="rag-drop" tabindex="0" role="group" aria-label="Загрузка файлов: перетащите файлы или папки сюда">
-            <p><b>Перетащите файлы или папки сюда</b></p>
-            <p class="muted small">PDF, Word, Excel, PowerPoint, текст и код, чертежи DXF и DWG, изображения. Файл с тем же именем заменяется. Папки сохраняются как часть имени.</p>
-            <div class="btn-row">
-                <label class="btn">Выбрать файлы<input type="file" id="rag-pick-files" multiple hidden></label>
-                <label class="btn">Выбрать папку<input type="file" id="rag-pick-folder" webkitdirectory hidden></label>
-            </div>
-        </div>
-        <ul class="rag-uploads" id="rag-uploads" aria-live="polite"></ul>
-        <p class="muted small">Загруженное попадает в очередь на индексацию.@(Model.Status is { AutoIndex: true } ? " Автоиндексация включена: файлы обрабатываются сами." : " Чтобы файлы стали доступны для поиска, нажмите «Индексировать».")</p>
-    </section>
-}
-
-<partial name="_RagFiles" model="Model" />
-
-<section class="card" id="search">
-    <h2>Проверка поиска</h2>
-    <p class="muted small">Так ассистент находит фрагменты: инструмент <code>search</code> по MCP. Проверьте, что регламент, ГОСТ или чертёж находятся по вопросу и по точным словам (номер пункта, обозначение).</p>
-    <form method="get" action="/Rag#search" class="rag-search">
-        <input name="q" value="@Model.Query" placeholder="Вопрос или слова, например: толщина защитного слоя бетона" aria-label="Запрос" />
-        <select name="kind" aria-label="Тип фрагментов">
-            <option value="" selected="@(Model.KindFilter is null)">Все фрагменты</option>
-            @foreach (var kind in new[] { "text", "table", "figure", "code", "page" })
-            {
-                <option value="@kind" selected="@(Model.KindFilter == kind)">@RagTexts.Kind(kind)</option>
-            }
-        </select>
-        <button class="btn btn-primary" type="submit">Найти</button>
-    </form>
-    @if (Model.SearchError is not null)
-    {
-        <div class="alert alert-error" role="alert">@Model.SearchError</div>
-    }
-    else if (Model.Hits is { } hits)
-    {
-        if (hits.Count == 0)
+<div class="catalog-tools">
+    <details class="catalog-guide" id="guide">
+        <summary>Как это работает</summary>
+        <p class="muted">
+            Загруженный файл сначала ждёт индексации: EzRag читает его, режет на фрагменты и строит индекс, после этого файл находится поиском.
+            Каждый документ работает в одном из двух режимов. <b>Справочный</b> (по умолчанию) ассистент находит по запросу, как ГОСТ или регламент.
+            <b>Правило</b> получает каждый ассистент в начале каждой сессии без поиска: так работают обязательные указания организации
+            (например, «жёлтые замечания не ставить»). Правила занимают место в контексте модели, поэтому правилами делают только короткие документы.
+            Файл с тем же именем при загрузке заменяется.@(Model.Status is { AutoIndex: true } ? " Автоиндексация включена: загруженные файлы обрабатываются сами." : "")
+        </p>
+    </details>
+    <details class="catalog-guide" id="search" open="@(Model.Query.Length > 0)">
+        <summary>Проверить поиск</summary>
+        <form method="get" action="/Rag#search" class="aw-controls cs-controls">
+            <label class="aw-field cs-query">
+                <span class="muted small">Вопрос или слова</span>
+                <input type="search" name="q" value="@Model.Query" maxlength="500" placeholder="Например: толщина защитного слоя бетона" />
+            </label>
+            <label class="aw-field">
+                <span class="muted small">Фрагменты</span>
+                <select name="kind">
+                    <option value="" selected="@(Model.KindFilter is null)">Все</option>
+                    @foreach (var kind in new[] { "text", "table", "figure", "code", "page" })
+                    {
+                        <option value="@kind" selected="@(Model.KindFilter == kind)">@RagTexts.Kind(kind)</option>
+                    }
+                </select>
+            </label>
+            <button type="submit" class="btn btn-sm">Найти</button>
+        </form>
+        <p class="muted small">Так ассистент ищет по MCP (инструмент <code>search</code>). Проверьте, что регламент, ГОСТ или чертёж находятся по смыслу и по точным словам, например по номеру пункта.</p>
+        @if (Model.SearchError is not null)
         {
-            <p class="muted">По запросу «@Model.Query» ничего не найдено.</p>
+            <div class="alert alert-error" role="alert">@Model.SearchError</div>
         }
-        else
+        else if (Model.Hits is { } hits)
         {
-            <ol class="rag-hits">
-                @foreach (var hit in hits)
-                {
-                    <li class="rag-hit">
-                        <div class="rag-hit-head">
-                            <a href="/Rag/File/@hit.FileId"><b>@hit.File</b></a>
-                            @if (RagTexts.Pages(hit.PageFrom, hit.PageTo) is { Length: > 0 } pages)
-                            {
-                                <span class="muted">@pages</span>
-                            }
-                            <span class="badge">@RagTexts.Kind(hit.Kind)</span>
-                            @foreach (var by in hit.MatchedBy)
-                            {
-                                <span class="badge">@RagTexts.MatchedBy(by)</span>
-                            }
-                            <span class="muted small">оценка @hit.Score.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)</span>
-                        </div>
+            <div class="aw-summary">
+                <span class="badge">найдено: @hits.Count</span>
+                <span class="muted small">· запрос: «@Model.Query»</span>
+            </div>
+            @if (hits.Count == 0)
+            {
+                <div class="aw-note">Ничего не найдено.</div>
+            }
+            @foreach (var hit in hits)
+            {
+                <section class="cs-repo">
+                    <div class="cs-repo-head">
+                        <a class="strong" href="/Rag/File/@hit.FileId">@hit.File</a>
+                        <span class="badge">@RagTexts.Kind(hit.Kind)</span>
+                        @if (RagTexts.Pages(hit.PageFrom, hit.PageTo) is { Length: > 0 } pages)
+                        {
+                            <span class="muted small">@pages</span>
+                        }
+                        @foreach (var by in hit.MatchedBy)
+                        {
+                            <span class="badge">@RagTexts.MatchedBy(by)</span>
+                        }
+                        <span class="muted small">оценка @hit.Score.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)</span>
+                    </div>
+                    <div class="cs-file">
                         @if (hit.Heading.Length > 0)
                         {
                             <div class="muted small">@hit.Heading</div>
                         }
-                        <pre class="rag-text">@hit.Text</pre>
+                        <pre class="cs-snippet rag-text">@hit.Text</pre>
                         @if (hit.HasImage)
                         {
                             <a href="/Rag?handler=Image&amp;chunk=@hit.ChunkId" target="_blank" rel="noreferrer"><img class="rag-thumb" loading="lazy" src="/Rag?handler=Image&amp;chunk=@hit.ChunkId" alt="Картинка к фрагменту: @hit.File" /></a>
                         }
-                    </li>
-                }
-            </ol>
+                    </div>
+                </section>
+            }
         }
-    }
-</section>
-
-<section class="card" id="connect">
-    <h2>Подключение ИИ-ассистентов</h2>
-    <p class="muted small">EzRag отдаёт библиотеку по протоколу MCP (инструменты <code>search</code>, <code>read_file</code>, <code>list_files</code>, <code>get_image</code>), только на чтение. Любой MCP-клиент подключается по адресу и ключу.</p>
-    @if (Model.Connection is { } link)
-    {
-        <div class="form">
-            <label class="field">
-                <span>MCP-адрес</span>
-                <div class="copyrow">
-                    <input id="rag-mcp-url" value="@link.McpUrl" readonly />
-                    <button class="btn" type="button" data-copy-from="rag-mcp-url">Копировать</button>
-                </div>
-                @if (link.PublicUrl.Length == 0)
+    </details>
+    <details class="catalog-guide" id="connect">
+        <summary>Подключить ИИ-ассистента</summary>
+        <p class="muted">EzRag отдаёт базу знаний по протоколу MCP (инструменты <code>search</code>, <code>read_file</code>, <code>list_files</code>, <code>get_image</code>), только на чтение. Любой MCP-клиент подключается по адресу и ключу.</p>
+        @if (Model.Connection is { } link)
+        {
+            <div class="form narrow-form">
+                <label class="field">
+                    <span>Адрес MCP</span>
+                    <div class="copyrow">
+                        <input id="rag-mcp-url" value="@link.McpUrl" readonly />
+                        <button class="btn btn-sm" type="button" data-copy-from="rag-mcp-url">Копировать</button>
+                    </div>
+                    @if (link.PublicUrl.Length == 0)
+                    {
+                        <small class="muted">Это адрес, по которому админка сама видит EzRag. Если ассистенты работают на других компьютерах, а адрес внутренний (например <code>http://ezrag:8765</code>), укажите на странице «Подключение» внешний адрес.</small>
+                    }
+                </label>
+                @if (Model.IsAdmin)
                 {
-                    <small class="muted">Это адрес, по которому админка сама видит EzRag. Если ассистенты работают на других компьютерах, а адрес внутренний (например <code>http://ezrag:8765</code>), укажите на странице «Подключение» внешний адрес.</small>
+                    <label class="field">
+                        <span>Ключ доступа</span>
+                        <div class="copyrow">
+                            <input id="rag-key" type="password" value="@link.ApiKey" readonly autocomplete="off" />
+                            <button class="btn btn-sm" type="button" data-reveal="rag-key" aria-pressed="false">Показать</button>
+                            <button class="btn btn-sm" type="button" data-copy-from="rag-key">Копировать</button>
+                        </div>
+                        <small class="muted">Ключ даёт чтение всей базы знаний. Передавайте его только тем, кому доступны эти документы.</small>
+                    </label>
                 }
-            </label>
+                else
+                {
+                    <p class="muted small">Ключ доступа показывается администратору админки.</p>
+                }
+            </div>
             @if (Model.IsAdmin)
             {
-                <label class="field">
-                    <span>Ключ доступа</span>
-                    <div class="copyrow">
-                        <input id="rag-key" type="password" value="@link.ApiKey" readonly autocomplete="off" />
-                        <button class="btn" type="button" data-reveal="rag-key" aria-pressed="false">Показать</button>
-                        <button class="btn" type="button" data-copy-from="rag-key">Копировать</button>
+                <h3 class="mig-h">Примеры подключения</h3>
+                <div class="rag-snippets">
+                    <div>
+                        <div class="rag-snippet-head"><span class="muted small">Claude Code</span><button class="btn btn-sm" type="button" data-copy-from="rag-snippet-cli">Копировать</button></div>
+                        <pre id="rag-snippet-cli" class="cs-snippet">claude mcp add --transport http ezrag @link.McpUrl --header "Authorization: Bearer &lt;КЛЮЧ&gt;"</pre>
                     </div>
-                    <small class="muted">Ключ даёт чтение всей библиотеки. Передавайте его только тем, кому доступны эти документы.</small>
-                </label>
-            }
-            else
-            {
-                <p class="muted small">Ключ доступа показывается администратору админки.</p>
-            }
-        </div>
-        @if (Model.IsAdmin)
-        {
-            <h3 class="mig-h">Примеры</h3>
-            <div class="rag-snippets">
-                <div>
-                    <div class="rag-snippet-head"><span>Claude Code</span><button class="btn btn-sm" type="button" data-copy-from="rag-snippet-cli">Копировать</button></div>
-                    <pre id="rag-snippet-cli" class="rag-snippet">claude mcp add --transport http ezrag @link.McpUrl --header "Authorization: Bearer &lt;КЛЮЧ&gt;"</pre>
-                </div>
-                <div>
-                    <div class="rag-snippet-head"><span>Cursor, Claude Desktop, VS Code (JSON)</span><button class="btn btn-sm" type="button" data-copy-from="rag-snippet-json">Копировать</button></div>
-                    <pre id="rag-snippet-json" class="rag-snippet">{
+                    <div>
+                        <div class="rag-snippet-head"><span class="muted small">Cursor, Claude Desktop, VS Code (JSON)</span><button class="btn btn-sm" type="button" data-copy-from="rag-snippet-json">Копировать</button></div>
+                        <pre id="rag-snippet-json" class="cs-snippet">{
   "mcpServers": {
     "ezrag": {
       "url": "@link.McpUrl",
@@ -175,40 +181,55 @@
     }
   }
 }</pre>
+                    </div>
                 </div>
-            </div>
-            @if (Model.Settings is { KeyLocked: false })
-            {
-                <form method="post" asp-page-handler="RotateKey" data-confirm="Выпустить новый ключ доступа? Старый перестанет работать сразу: всем ИИ-ассистентам, которые подключены к базе знаний, нужно будет вписать новый.">
-                    <button class="btn btn-ghost" type="submit">Выпустить новый ключ</button>
-                </form>
+                @if (Model.Settings is { KeyLocked: false })
+                {
+                    <form method="post" asp-page-handler="RotateKey" data-confirm="Выпустить новый ключ доступа? Старый перестанет работать сразу: всем ИИ-ассистентам, которые подключены к базе знаний, нужно будет вписать новый.">
+                        <button class="btn btn-sm" type="submit">Выпустить новый ключ</button>
+                    </form>
+                }
             }
         }
-    }
-</section>
+        @if (Model.Settings is { } models)
+        {
+            <h3 class="mig-h">Что настроено в EzRag</h3>
+            <ul class="checklist">
+                <li class="lvl-@(models.EmbeddingsEnabled ? "ok" : "warn")">
+                    Поиск по смыслу: @(models.EmbeddingsEnabled ? $"включён, модель {models.EmbeddingsModel}" : "выключен, работает только поиск по словам")
+                </li>
+                <li class="lvl-@(models.VisionEnabled ? "ok" : "warn")">
+                    Описание рисунков и сканов моделью зрения: @(models.VisionEnabled ? $"включено, модель {models.VisionModel}" : "выключено: рисунки и сканы без текста останутся без описания")
+                </li>
+                <li class="lvl-ok">Распознавание текста: @models.OcrEngine (@models.OcrLanguages)</li>
+            </ul>
+            <p class="muted small">
+                Адреса и ключи моделей настраиваются в самом EzRag.
+                @if (browserUrl is not null)
+                {
+                    <a href="@browserUrl" target="_blank" rel="noreferrer">Открыть EzRag</a>
+                }
+            </p>
+        }
+    </details>
+</div>
 
-@if (Model.Settings is { } models)
-{
-    <section class="card" id="models">
-        <h2>Модели и распознавание</h2>
-        <ul class="checklist">
-            <li class="lvl-@(models.EmbeddingsEnabled ? "ok" : "warn")">
-                Поиск по смыслу: @(models.EmbeddingsEnabled ? $"включён, модель {models.EmbeddingsModel}" : "выключен, работает только поиск по словам")
-            </li>
-            <li class="lvl-@(models.VisionEnabled ? "ok" : "warn")">
-                Описание рисунков и сканов моделью зрения: @(models.VisionEnabled ? $"включено, модель {models.VisionModel}" : "выключено: рисунки и сканы без текста останутся без описания")
-            </li>
-            <li class="lvl-ok">Распознавание текста: @models.OcrEngine (@models.OcrLanguages)</li>
-        </ul>
-        <p class="muted small">
-            Адреса и ключи моделей настраиваются в самом EzRag.
-            @if (Model.Connection is { } m && SafeUrl.Http(m.BrowserUrl) is { } ezragUrl)
-            {
-                <a href="@ezragUrl" target="_blank" rel="noreferrer">Открыть EzRag</a>
-            }
-        </p>
-    </section>
-}
+<div id="rag-drop" data-max-mb="@(Model.Status?.MaxUploadMb ?? 0)">
+    @if (Model.IsAdmin)
+    {
+        <form id="rag-upload-form" method="post" asp-page-handler="Upload" hidden></form>
+        <ul class="rag-uploads" id="rag-uploads" aria-live="polite"></ul>
+    }
+    <partial name="_RagSummary" model="Model" />
+    @if (Model.Files.Count > 0)
+    {
+        <div class="toolbar catalog-toolbar">
+            <input type="search" id="filter" placeholder="Поиск по имени…" aria-label="Поиск по имени файла" />
+            <partial name="_RagLegend" model="Model" />
+        </div>
+    }
+    <partial name="_RagTable" model="Model" />
+</div>
 
 @section Scripts {
     <script src="~/js/rag.js" asp-append-version="true"></script>

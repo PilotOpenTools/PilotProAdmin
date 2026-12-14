@@ -73,11 +73,11 @@ public sealed partial class PagesTests
         var response = await RagViewer().GetAsync("/Rag");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var html = await Text(response);
-        Assert.Contains("ГОСТ/", html);
+        Assert.Contains("ГОСТ", html);
         Assert.Contains("21.101-2020.txt", html);
         Assert.Contains("заметки.md", html);
         Assert.Contains("Только просмотр", html);
-        Assert.DoesNotContain("id=\"upload\"", html);
+        Assert.DoesNotContain("rag-pick-files", html);
         Assert.DoesNotContain("name=\"ids\"", html);
         Assert.DoesNotContain("handler=Upload", html);
         Assert.DoesNotContain("RotateKey", html);
@@ -96,7 +96,7 @@ public sealed partial class PagesTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("no-store", response.Headers.CacheControl?.ToString());
         var html = await Text(response);
-        Assert.Contains("id=\"upload\"", html);
+        Assert.Contains("id=\"rag-pick-files\"", html);
         Assert.Contains("name=\"ids\"", html);
         Assert.Contains($"value=\"{FakeEzRag.Key}\"", html);
         Assert.Contains("type=\"password\"", html);
@@ -159,11 +159,13 @@ public sealed partial class PagesTests
         using var upload = await viewer.SendAsync(RawUpload("evil.txt", "x", token));
         Assert.Equal(HttpStatusCode.Forbidden, upload.StatusCode);
 
-        foreach (var url in new[] { "/Rag?handler=Index", "/Rag?handler=Delete", "/Rag?handler=Cancel", "/Rag?handler=RotateKey", "/Rag/Connection", "/Rag/Connection?handler=Reset" })
+        rag.Server.ModesSupported = true;
+        foreach (var url in new[] { "/Rag?handler=Index", "/Rag?handler=Delete", "/Rag?handler=Mode", "/Rag?handler=Cancel", "/Rag?handler=RotateKey", "/Rag/Connection", "/Rag/Connection?handler=Reset" })
             Assert.Equal(HttpStatusCode.Forbidden, (await PostForm(viewer, "/Jobs", url, ("ids", "1"), ("mode", "all"))).StatusCode);
 
         var file = Assert.Single(rag.Server.Files);
         Assert.Equal("uploaded", file.Status);
+        Assert.Equal("reference", file.Mode);
         Assert.DoesNotContain(rag.Server.Calls, call => call.StartsWith("POST", StringComparison.Ordinal));
     }
 
@@ -221,13 +223,15 @@ public sealed partial class PagesTests
     }
 
     [Fact]
-    public async Task LivePartCarriesStatusAndFilesOnly()
+    public async Task LivePartCarriesSummaryLegendAndFilesOnly()
     {
         await using var rag = await RagFixture.StartAsync(this);
         rag.Server.Files.Add(new FakeEzRag.File(1, "живой.txt", [1]));
 
         var html = await Text(await RagViewer().GetAsync("/Rag?handler=Live"));
-        Assert.Contains("id=\"rag-status\"", html);
+        Assert.Contains("id=\"rag-summary\"", html);
+        Assert.Contains("id=\"rag-legend\"", html);
+        Assert.Contains("id=\"rag-files\"", html);
         Assert.Contains("живой.txt", html);
         Assert.DoesNotContain("id=\"main-navigation\"", html);
     }
@@ -256,7 +260,7 @@ public sealed partial class PagesTests
         var html = await Text(response);
         Assert.Contains("недоступен", html);
         Assert.Contains("Проверить подключение", html);
-        Assert.DoesNotContain("id=\"upload\"", html);
+        Assert.DoesNotContain("rag-pick-files", html);
     }
 
     [Fact]
@@ -358,5 +362,95 @@ public sealed partial class PagesTests
         // Админка продолжает работать с новым ключом.
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/Rag")).StatusCode);
         Assert.DoesNotContain("отклонил", await Text(await admin.GetAsync("/Rag")));
+    }
+
+    [Fact]
+    public async Task FilesAreGroupedByFolderLikeTheModuleCatalog()
+    {
+        await using var rag = await RagFixture.StartAsync(this);
+        rag.Server.Files.Add(new FakeEzRag.File(1, "Регламенты/Охрана труда/приказ.txt", [1], "indexed"));
+        rag.Server.Files.Add(new FakeEzRag.File(2, "Регламенты/график.md", [1]));
+        rag.Server.Files.Add(new FakeEzRag.File(3, "заметки.md", [1]));
+
+        var html = await Text(await RagAdmin().GetAsync("/Rag"));
+        Assert.Contains("class=\"folder-row\"", html);
+        Assert.Contains("Файлы вне папок", html);
+        // Файл в подпапке показывает путь внутри папки, а не всё имя.
+        Assert.Contains("Охрана труда/", html);
+        Assert.Contains("приказ.txt", html);
+        Assert.Contains("Переиндексировать папку", html);
+        Assert.Contains("Удалить папку", html);
+        Assert.Contains("id=\"filter\"", html);
+        // Прежнего оформления «библиотеки» (перетаскивание в рамку, флажки) нет.
+        Assert.DoesNotContain("rag-drop\" tabindex", html);
+        Assert.DoesNotContain("data-rag-all", html);
+    }
+
+    [Fact]
+    public async Task OlderServiceWithoutModesShowsNoModeColumn()
+    {
+        await using var rag = await RagFixture.StartAsync(this);
+        rag.Server.Files.Add(new FakeEzRag.File(1, "a.txt", [1], "indexed"));
+
+        var html = await Text(await RagAdmin().GetAsync("/Rag"));
+        Assert.DoesNotContain("Сделать правилом", html);
+        Assert.DoesNotContain("<th title=\"Правило модель", html);
+        Assert.Contains("a.txt", html);
+    }
+
+    [Fact]
+    public async Task DocumentModeIsShownAndAdminSwitchesIt()
+    {
+        await using var rag = await RagFixture.StartAsync(this);
+        rag.Server.ModesSupported = true;
+        rag.Server.Files.Add(new FakeEzRag.File(1, "Политика/замечания.txt", Encoding.UTF8.GetBytes("Жёлтые замечания не ставить"), "indexed", "rule"));
+        rag.Server.Files.Add(new FakeEzRag.File(2, "Политика/справка.txt", [1], "indexed"));
+        var admin = RagAdmin();
+
+        var html = await Text(await admin.GetAsync("/Rag"));
+        Assert.Contains(">правило</span>", html);
+        Assert.Contains(">справочный</span>", html);
+        Assert.Contains("правил: 1", html);
+        Assert.Contains("Сделать справочным", html);
+        Assert.Contains("Сделать правилом", html);
+
+        var viewer = await Text(await RagViewer().GetAsync("/Rag"));
+        Assert.Contains(">правило</span>", viewer);
+        Assert.DoesNotContain("Сделать правилом", viewer);
+
+        var changed = await PostForm(admin, "/Rag", "/Rag?handler=Mode", ("ids", "2"), ("mode", "rule"));
+        Assert.Equal(HttpStatusCode.Redirect, changed.StatusCode);
+        Assert.All(rag.Server.Files, f => Assert.Equal("rule", f.Mode));
+
+        // Неизвестный режим до EzRag не доходит.
+        var calls = rag.Server.Calls.Count(call => call.Contains("files/mode"));
+        await PostForm(admin, "/Rag", "/Rag?handler=Mode", ("ids", "1"), ("mode", "secret"));
+        Assert.Equal(calls, rag.Server.Calls.Count(call => call.Contains("files/mode")));
+    }
+
+    [Fact]
+    public async Task RulesThatDoNotFitAreCalledOut()
+    {
+        await using var rag = await RagFixture.StartAsync(this);
+        rag.Server.ModesSupported = true;
+        rag.Server.RulesNotShown = 2;
+        rag.Server.Files.Add(new FakeEzRag.File(1, "правило.txt", [1], "indexed", "rule"));
+
+        var html = await Text(await RagAdmin().GetAsync("/Rag"));
+        Assert.Contains("Не все правила попадают к модели", html);
+        Assert.Contains("не поместилось 2 документа", html);
+    }
+
+    [Fact]
+    public async Task EmptyKnowledgeBaseExplainsHowToFillIt()
+    {
+        await using var rag = await RagFixture.StartAsync(this);
+
+        var admin = await Text(await RagAdmin().GetAsync("/Rag"));
+        Assert.Contains("class=\"empty\"", admin);
+        Assert.Contains("Загрузить файлы", admin);
+        var viewer = await Text(await RagViewer().GetAsync("/Rag"));
+        Assert.Contains("пока нет файлов", viewer);
+        Assert.DoesNotContain("Загрузить файлы", viewer);
     }
 }

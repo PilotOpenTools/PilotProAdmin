@@ -1,4 +1,4 @@
-// База знаний (/Rag): загрузка файлов и папок, обновление состояния во время индексации, копирование адреса и ключа.
+// База знаний (/Rag): загрузка файлов и папок, обновление таблицы во время индексации, фильтр по имени, копирование адреса и ключа.
 (() => {
     const MAX_PARALLEL = 3;
     const LIVE_DELAY_MS = 2500;
@@ -34,34 +34,38 @@
         }
     });
 
-    // «Отметить все» в таблице файлов (таблица подменяется при обновлении, поэтому делегирование).
-    document.addEventListener('change', e => {
-        const all = e.target instanceof HTMLInputElement && e.target.hasAttribute('data-rag-all') ? e.target : null;
-        if (all) all.closest('table')?.querySelectorAll('input[name="ids"]').forEach(box => { box.checked = all.checked; });
-    });
-
     // ---------------------------------------------------------------- обновление состояния
     let timer = 0;
     let polls = 0;
     let busyUploads = 0;
 
-    const selectedIds = () => new Set([...document.querySelectorAll('#files input[name="ids"]:checked')].map(box => box.value));
+    // Фильтр по имени файла (как в каталоге модулей): после подмены таблицы применяется заново.
+    const filter = document.getElementById('filter');
+    function applyFilter() {
+        if (!filter) return;
+        const q = filter.value.trim().toLowerCase();
+        document.querySelectorAll('#rag-files tbody.folder').forEach(body => {
+            let visible = 0;
+            body.querySelectorAll('tr[data-name]').forEach(tr => {
+                tr.hidden = q.length > 0 && !tr.dataset.name.includes(q);
+                if (!tr.hidden) visible++;
+            });
+            body.hidden = visible === 0;
+        });
+    }
+    filter?.addEventListener('input', applyFilter);
 
     async function refresh() {
         const response = await fetch('/Rag?handler=Live', { headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' });
         if (!response.ok) return null;
         const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
-        const keep = selectedIds();
-        for (const id of ['rag-status', 'files']) {
+        for (const id of ['rag-summary', 'rag-legend', 'rag-files']) {
             const fresh = doc.getElementById(id);
             const old = document.getElementById(id);
             if (fresh && old) old.replaceWith(fresh);
         }
-        keep.forEach(id => {
-            const box = document.querySelector(`#files input[name="ids"][value="${CSS.escape(id)}"]`);
-            if (box) box.checked = true;
-        });
-        return document.getElementById('rag-status')?.dataset.busy === 'true';
+        applyFilter();
+        return document.getElementById('rag-summary')?.dataset.busy === 'true';
     }
 
     function schedule(fast) {
@@ -76,17 +80,17 @@
         }, LIVE_DELAY_MS);
     }
 
-    if (document.getElementById('rag-status')?.dataset.busy === 'true') schedule(true);
+    if (document.getElementById('rag-summary')?.dataset.busy === 'true') schedule(true);
 
     // ---------------------------------------------------------------- загрузка
     const drop = document.getElementById('rag-drop');
     const list = document.getElementById('rag-uploads');
     const form = document.getElementById('rag-upload-form');
-    if (!drop || !list || !form) return;
+    if (!drop || !list || !form) return; // загрузка только у администратора
 
     const uploadUrl = form.getAttribute('action') || '/Rag?handler=Upload';
     const token = form.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
-    const maxBytes = Number(document.getElementById('upload')?.dataset.maxMb || 0) * 1024 * 1024;
+    const maxBytes = Number(drop.dataset.maxMb || 0) * 1024 * 1024;
     const queue = [];
     let active = 0;
 
@@ -191,15 +195,15 @@
         return out;
     }
 
-    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('is-over'); });
-    drop.addEventListener('dragleave', () => drop.classList.remove('is-over'));
-    drop.addEventListener('drop', async e => {
+    // Перетаскивать можно на любое место страницы; рамка показывает область базы знаний.
+    const hasFiles = e => [...(e.dataTransfer?.types ?? [])].includes('Files');
+    document.addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); drop.classList.add('is-over'); } });
+    document.addEventListener('dragleave', e => { if (!e.relatedTarget) drop.classList.remove('is-over'); });
+    document.addEventListener('drop', async e => {
+        if (!hasFiles(e)) return;
         e.preventDefault();
         drop.classList.remove('is-over');
         enqueue(await fromDrop(e.dataTransfer));
-    });
-    drop.addEventListener('keydown', e => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); document.getElementById('rag-pick-files')?.click(); }
     });
     document.getElementById('rag-pick-files')?.addEventListener('change', e => {
         enqueue([...e.target.files].map(file => ({ file, path: file.name })));

@@ -33,45 +33,40 @@
 
 @if (Model.IsAdmin)
 {
-    <form method="post" class="form">
-        <section class="card">
-            <h2>Адрес и ключ</h2>
-            <div class="form">
-            <label class="field">
-                <span>Адрес EzRag для админки</span>
-                <input asp-for="Address" placeholder="http://ezrag:8765" autocomplete="off" required />
-                <small class="muted">По этому адресу админка сама обращается к сервису. Если сервис на стенде в Docker, это имя контейнера (<code>http://ezrag:8765</code>), если на этом компьютере или в сети, то <code>http://host:8765</code>.</small>
-            </label>
-            <label class="field">
-                <span>Внешний адрес для ассистентов и браузера <span class="muted">(необязательно)</span></span>
-                <input asp-for="PublicUrl" placeholder="http://ai-server:8765" autocomplete="off" />
-                <small class="muted">Адрес, по которому EzRag открывают люди и подключают MCP-клиенты (Pilot-чат, Claude, Cursor). Нужен, если внутренний адрес им недоступен. Пусто - тот же адрес.</small>
-            </label>
-            <label class="field">
-                <span>Ключ доступа</span>
-                <input asp-for="ApiKey" type="password" value="" autocomplete="new-password" placeholder="@(Model.Current is null ? "" : "оставьте пустым, чтобы не менять")" />
-                <small class="muted">Ключ EzRag: его печатает сервис при первом запуске (<code>docker compose logs ezrag</code>) или задаёт переменная <code>EZRAG_TOKEN</code>. Хранится в админке в зашифрованном виде и в браузер не возвращается.</small>
-            </label>
-            @if (Model.Checked is { } ok)
-            {
-                <div class="alert alert-ok">Подключение проверено: EzRag @ok.Version, файлов в библиотеке: @ok.Counts.Files.</div>
-            }
-            </div>
-            <div class="form-actions mig-gap">
-                <button class="btn btn-primary" type="submit">Проверить и сохранить</button>
-                <span class="muted small">Подключение сохраняется, только если сервис ответил и принял ключ.</span>
-            </div>
-        </section>
+    <form method="post" class="narrow-form">
+        <label class="field">
+            <span>Адрес EzRag для админки</span>
+            <input asp-for="Address" placeholder="http://ezrag:8765" autocomplete="off" required />
+            <small class="muted">По этому адресу админка сама обращается к сервису. Если сервис на стенде в Docker, это имя контейнера (<code>http://pilot-ezrag:8765</code>), если на этом компьютере или в сети, то <code>http://host:8765</code>.</small>
+        </label>
+        <label class="field">
+            <span>Внешний адрес для ассистентов и браузера <span class="muted">(необязательно)</span></span>
+            <input asp-for="PublicUrl" placeholder="http://ai-server:8765" autocomplete="off" />
+            <small class="muted">Адрес, по которому EzRag открывают люди и подключают MCP-клиенты (Pilot-чат, Claude, Cursor). Нужен, если внутренний адрес им недоступен. Пусто - тот же адрес.</small>
+        </label>
+        <label class="field">
+            <span>Ключ доступа</span>
+            <input asp-for="ApiKey" type="password" value="" autocomplete="new-password" placeholder="@(Model.Current is null ? "" : "оставьте пустым, чтобы не менять")" />
+            <small class="muted">Ключ EzRag: его печатает сервис при первом запуске (<code>docker compose logs ezrag</code>) или задаёт переменная <code>EZRAG_TOKEN</code>. Хранится в админке в зашифрованном виде и в браузер не возвращается.</small>
+        </label>
+        @if (Model.Checked is { } ok)
+        {
+            <div class="alert alert-ok">Подключение проверено: EzRag @ok.Version, файлов в базе знаний: @ok.Counts.Files.</div>
+        }
+        <div class="form-actions">
+            <button class="btn btn-primary" type="submit">Проверить и сохранить</button>
+            <span class="muted small">Подключение сохраняется, только если сервис ответил и принял ключ.</span>
+        </div>
     </form>
 }
 
 @if (Model.IsAdmin && Model.Current is { Source: RagSource.Saved })
 {
-    <section class="card">
-        <h2>Отключить или вернуть заданное при установке</h2>
+    <h2 class="mig-h">Отключить или вернуть заданное при установке</h2>
+    <div>
         <form method="post" asp-page-handler="Reset" data-confirm="Убрать сохранённое подключение? @(Model.FromEnvironment is null ? "Раздел «База знаний» пропадёт из меню; сами файлы в EzRag не затрагиваются." : "Вернётся подключение, заданное при установке.")">
             <button class="btn" type="submit">@(Model.FromEnvironment is null ? "Отключить EzRag" : "Вернуть заданное при установке")</button>
         </form>
         <p class="muted small">Файлы и индекс хранит сам EzRag: отключение их не удаляет.</p>
-    </section>
+    </div>
 }

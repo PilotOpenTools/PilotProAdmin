@@ -1,0 +1,54 @@
+@model ProAdmin.Pages.Rag.IndexModel
+@using ProAdmin.Rag
+@{
+    var status = Model.Status;
+    var pending = status?.Counts.Pending ?? 0;
+    var busy = status is { } s && (s.Busy || s.Counts.Running > 0);
+    var rules = Model.Rules;
+}
+<div id="rag-summary" data-busy="@(busy ? "true" : "false")">
+    @if (status is not null)
+    {
+        @if (busy)
+        {
+            <div class="alert alert-info" role="status">
+                <span class="badge badge-running"><span class="spinner"></span>идёт индексация</span>
+                @foreach (var work in status.Working.Take(3))
+                {
+                    <span>@work.Name <span class="muted">(@RagTexts.Stage(work.Stage))</span></span>
+                }
+                @if (status.Working.Count > 3)
+                {
+                    <span class="muted">и ещё @(status.Working.Count - 3)</span>
+                }
+            </div>
+        }
+        @if (!status.Capabilities.Docling)
+        {
+            <div class="alert alert-warn">
+                К EzRag не подключён Docling: PDF, Office, HTML и сканы читаются упрощённо или не читаются совсем.
+                Сервис Docling подключается переменной <code>EZRAG_DOCLING_URL</code> у EzRag, установщик стенда делает это сам.
+            </div>
+        }
+        @if (rules is { HasLoss: true })
+        {
+            <div class="alert alert-warn">
+                Не все правила попадают к модели@(rules.NotShown > 0 ? $": не поместилось {RagTexts.Plural(rules.NotShown, "документ", "документа", "документов")}" : ""). Сократите правила или переведите часть документов в справочные.
+            </div>
+        }
+        @if (Model.IsAdmin)
+        {
+            <form method="post" id="rag-files-form" class="catalog-batch">
+                <button class="btn btn-primary" type="submit" asp-page-handler="Index" name="mode" value="pending" disabled="@(pending == 0)">
+                    Индексировать новые@(pending > 0 ? $" ({pending})" : "")
+                </button>
+                <button class="btn" type="submit" asp-page-handler="Index" name="mode" value="all" disabled="@(Model.Files.Count == 0)"
+                        data-confirm="Переиндексировать всю базу знаний (@RagTexts.Plural(Model.Files.Count, "файл", "файла", "файлов"))? Это может занять много времени, а если подключены платные модели, стоить денег.">Переиндексировать всё</button>
+                @if (busy)
+                {
+                    <button class="btn" type="submit" asp-page-handler="Cancel">Остановить индексацию</button>
+                }
+            </form>
+        }
+    }
+</div>

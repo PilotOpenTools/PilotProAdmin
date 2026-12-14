@@ -1,0 +1,126 @@
+@model ProAdmin.Pages.Rag.IndexModel
+@using ProAdmin.Rag
+@{
+    var modes = Model.ModesSupported;
+    var admin = Model.IsAdmin;
+    var columns = 2 + (modes ? 1 : 0) + (admin ? 1 : 0);
+}
+<div id="rag-files">
+    @if (Model.Files.Count == 0)
+    {
+        <div class="empty">
+            <p>В базе знаний пока нет файлов.@(admin ? " Нажмите «Загрузить файлы» или «Загрузить папку» вверху страницы либо перетащите их сюда." : "")</p>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap catalog-table" role="region" aria-label="Файлы базы знаний" tabindex="0">
+            <table class="table" id="rag-table">
+                <thead>
+                <tr>
+                    <th>Файл</th>
+                    @if (modes)
+                    {
+                        <th title="Правило модель получает в каждой сессии, справочный документ она находит поиском">Режим</th>
+                    }
+                    <th>Состояние</th>
+                    @if (admin)
+                    {
+                        <th></th>
+                    }
+                </tr>
+                </thead>
+                @foreach (var folder in Model.Folders)
+                {
+                    var ids = folder.Select(f => f.Id).ToList();
+                    <tbody class="folder">
+                    <tr class="folder-row">
+                        <td colspan="@columns">
+                            @(folder.Key.Length > 0 ? folder.Key : "Файлы вне папок") <span class="muted">· @ids.Count</span>
+                            @if (admin && folder.Key.Length > 0)
+                            {
+                                <form method="post" class="inline-form rag-folder-actions">
+                                    @foreach (var id in ids)
+                                    {
+                                        <input type="hidden" name="ids" value="@id" />
+                                    }
+                                    <button class="btn btn-sm" type="submit" asp-page-handler="Index" name="mode" value="selected">Переиндексировать папку</button>
+                                    <button class="btn btn-sm" type="submit" asp-page-handler="Delete"
+                                            data-confirm="Удалить папку «@folder.Key» из базы знаний (@RagTexts.Plural(ids.Count, "файл", "файла", "файлов"))? Файлы и их индекс будут удалены, восстановить их можно только повторной загрузкой.">Удалить папку</button>
+                                </form>
+                            }
+                        </td>
+                    </tr>
+                    @foreach (var file in folder)
+                    {
+                        var name = file.Name[(file.Name.LastIndexOf('/') + 1)..];
+                        var subfolder = folder.Key.Length > 0 && file.Name.LastIndexOf('/') > folder.Key.Length
+                            ? file.Name[(folder.Key.Length + 1)..file.Name.LastIndexOf('/')] + "/"
+                            : "";
+                        var (label, css) = RagTexts.Status(file.Status);
+                        <tr data-name="@file.Name.ToLowerInvariant()">
+                            <td>
+                                <a class="strong" href="/Rag/File/@file.Id">@name</a>
+                                <div class="muted small">
+                                    @if (subfolder.Length > 0) {<span>@subfolder ·</span>}
+                                    @RagTexts.Kind(file.Kind) · @RagTexts.Size(file.Size)
+                                    @if (file.Pages > 0) {<span>· @RagTexts.Plural(file.Pages, "стр.", "стр.", "стр.")</span>}
+                                    @if (file.Status == "indexed") {<span>· @RagTexts.Plural(file.Chunks, "фрагмент", "фрагмента", "фрагментов")</span>}
+                                </div>
+                                @if (file.Status == "indexed" && file.ListWarnings.ToList() is { Count: > 0 } notes)
+                                {
+                                    <details class="rag-notes small">
+                                        <summary>Примечания: @notes.Count</summary>
+                                        <ul>
+                                            @foreach (var warning in notes)
+                                            {
+                                                <li>@RagTexts.Warning(warning)</li>
+                                            }
+                                        </ul>
+                                    </details>
+                                }
+                            </td>
+                            @if (modes)
+                            {
+                                <td>
+                                    <span class="badge @(file.IsRule ? "badge-onlypilot" : "")" title="@(file.IsRule ? "Правило: модель получает документ в каждой сессии без поиска" : "Справочный документ: модель находит его поиском")">@(file.IsRule ? "правило" : "справочный")</span>
+                                    @if (admin)
+                                    {
+                                        <form method="post" class="inline-form">
+                                            <input type="hidden" name="ids" value="@file.Id" />
+                                            <button class="btn btn-sm" type="submit" asp-page-handler="Mode" name="mode" value="@(file.IsRule ? RagModes.Reference : RagModes.Rule)"
+                                                    data-confirm="@(file.IsRule ? null : "Сделать «" + name + "» правилом? Модель будет получать его в каждой сессии, даже когда он не нужен для вопроса: длинные документы лучше оставлять справочными.")">@(file.IsRule ? "Сделать справочным" : "Сделать правилом")</button>
+                                        </form>
+                                    }
+                                </td>
+                            }
+                            <td class="small">
+                                <span class="badge @css">@if (file.IsBusy) {<span class="spinner"></span>}@label</span>
+                                @if (file.Status == "working" && file.Stage.Length > 0)
+                                {
+                                    <div class="muted">@RagTexts.Stage(file.Stage)</div>
+                                }
+                                @if (file.Error.Length > 0)
+                                {
+                                    <div class="rag-error">@RagTexts.Error(file.Error)</div>
+                                }
+                            </td>
+                            @if (admin)
+                            {
+                                <td class="rag-actions">
+                                    <form method="post" class="inline-form">
+                                        <input type="hidden" name="ids" value="@file.Id" />
+                                        <button class="btn btn-sm" type="submit" asp-page-handler="Index" name="mode" value="selected" title="Прочитать файл и построить индекс заново">Заново</button>
+                                        <button class="btn btn-sm" type="submit" asp-page-handler="Delete"
+                                                data-confirm="Удалить «@file.Name» из базы знаний? Файл и его индекс будут удалены, восстановить их можно только повторной загрузкой.">Удалить</button>
+                                    </form>
+                                </td>
+                            }
+                        </tr>
+                    }
+                    </tbody>
+                }
+            </table>
+        </div>
+    }
+</div>
