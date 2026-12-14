@@ -407,7 +407,7 @@ services:
   # RAG_ACCESS_KEY, чтобы админка знала ключ. Порт по умолчанию слушает только эту машину (или INTERNAL_BIND): чтобы ассистенты
   # с других компьютеров подключались, задайте RAG_BIND=0.0.0.0 (ключ доступа обязателен всегда).
   ezrag:
-    image: ${RAG_IMAGE:-ghcr.io/mahach666/ezrag:0.1.0}
+    image: ${RAG_IMAGE:-ghcr.io/mahach666/ezrag:0.2.0}
     container_name: pilot-ezrag
     profiles: [rag]
     restart: unless-stopped
@@ -423,17 +423,25 @@ services:
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     depends_on: [ezrag-docling]
+    # Журнал не растёт без предела: до трёх файлов по 10 МБ на контейнер.
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
     networks: [default]
 
   # Читает PDF, Word, Excel, PowerPoint, HTML и сканы. Наружу не публикуется: к нему ходит только EzRag. Модели зашиты в образ,
   # первый запуск занимает около двух минут. EzRag работает и без него (текст, код, чертежи, PDF с текстом), остальное помечает в списке файлов.
   ezrag-docling:
-    image: ${RAG_DOCLING_IMAGE:-ghcr.io/mahach666/ezrag-docling:0.1.0}
+    image: ${RAG_DOCLING_IMAGE:-ghcr.io/mahach666/ezrag-docling:0.2.0}
     container_name: pilot-ezrag-docling
     profiles: [rag]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
+    # Журнал не растёт без предела: до трёх файлов по 10 МБ на контейнер.
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
     networks: [default]
 
   report-metrics-collector:
