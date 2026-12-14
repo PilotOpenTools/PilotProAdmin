@@ -26,7 +26,7 @@
 
 ## Версии образов
 
-Сторонние образы закреплены версией и digest (`name:tag@sha256:…`) в `Install/docker-compose.yml`, в `FROM` наших Dockerfile и в шаблонах CI. Новая версия приходит только правкой этих строк. Исключения — образы EzRag и Docling (`ghcr.io/mahach666/ezrag`, `ghcr.io/mahach666/ezrag-docling`, роль `rag`): их публикует автор EzRag, закреплены тегом `0.2.0` (`RAG_IMAGE`, `RAG_DOCLING_IMAGE`), и RustFS (`rustfs/rustfs:1.0.5`): у образа, загруженного через `docker load`, `RepoDigest` может не быть, поэтому он закреплён тегом. Дайджест индекса для сверки указан в комментарии к сервису rustfs в `Install/docker-compose.yml`.
+Сторонние образы закреплены версией и digest (`name:tag@sha256:…`) в `Install/docker-compose.yml`, в `FROM` наших Dockerfile и в шаблонах CI. Новая версия приходит только правкой этих строк. Исключения — образы EzRag и Docling (`ghcr.io/mahach666/ezrag`, `ghcr.io/mahach666/ezrag-docling`, роль `rag`): их публикует автор EzRag, закреплены тегом `0.2.1` (`RAG_IMAGE`, `RAG_DOCLING_IMAGE`), и RustFS (`rustfs/rustfs:1.0.5`): у образа, загруженного через `docker load`, `RepoDigest` может не быть, поэтому он закреплён тегом. Дайджест индекса для сверки указан в комментарии к сервису rustfs в `Install/docker-compose.yml`.
 
 **Обновление Pilot-Server.** Сначала снимите резервную копию и поменяйте образ на тесте:
 
