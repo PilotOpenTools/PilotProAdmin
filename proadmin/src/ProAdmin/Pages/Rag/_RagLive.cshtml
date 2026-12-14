@@ -1,4 +1,5 @@
 @model ProAdmin.Pages.Rag.IndexModel
-@* То, что меняется во время индексации: скрипт подменяет по id состояние и таблицу файлов. *@
-<partial name="_RagStatus" model="Model" />
-<partial name="_RagFiles" model="Model" />
+@* То, что меняется во время индексации: скрипт подменяет по id сводку, значки и таблицу файлов. *@
+<partial name="_RagSummary" model="Model" />
+<partial name="_RagLegend" model="Model" />
+<partial name="_RagTable" model="Model" />

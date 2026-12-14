@@ -225,4 +225,47 @@ public sealed class RagClientTests : IAsyncLifetime
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
+
+    [Fact]
+    public async Task OlderServiceWithoutModesGivesNoRulesAndNoMode()
+    {
+        _server.Files.Add(new FakeEzRag.File(1, "a.txt", [1], "indexed"));
+        var client = Client();
+
+        Assert.Null(await client.GetRulesAsync(default));
+        Assert.Equal("", (await client.ListFilesAsync(default)).Single().Mode);
+    }
+
+    [Fact]
+    public async Task ReadsRulesAndSwitchesDocumentMode()
+    {
+        _server.ModesSupported = true;
+        _server.RulesNotShown = 1;
+        _server.Files.Add(new FakeEzRag.File(1, "правило.txt", Encoding.UTF8.GetBytes("не ставить жёлтые"), "indexed", "rule"));
+        _server.Files.Add(new FakeEzRag.File(2, "справка.txt", [1], "indexed"));
+        var client = Client();
+
+        var rules = await client.GetRulesAsync(default);
+        Assert.NotNull(rules);
+        Assert.Equal(1, rules.Count);
+        Assert.True(rules.HasLoss);
+        Assert.Equal(1, rules.NotShown);
+        Assert.Equal(["rule", "reference"], (await client.ListFilesAsync(default)).Select(f => f.Mode));
+
+        Assert.Equal(1, await client.SetModeAsync([2], RagModes.Rule, default));
+        Assert.Equal(0, await client.SetModeAsync([2], RagModes.Rule, default));
+        Assert.All(await client.ListFilesAsync(default), f => Assert.True(f.IsRule));
+    }
+
+    [Fact]
+    public void RulesViewReadsNotShownAsNumberOrList()
+    {
+        using var number = System.Text.Json.JsonDocument.Parse("{\"count\":2,\"chars\":900,\"truncated\":false,\"not_shown\":3}");
+        using var list = System.Text.Json.JsonDocument.Parse("{\"count\":2,\"not_shown\":[\"a.md\",\"b.md\"]}");
+        using var none = System.Text.Json.JsonDocument.Parse("{}");
+
+        Assert.Equal(new RagRulesView(2, 900, false, 3), RagRulesView.From(number.RootElement));
+        Assert.Equal(2, RagRulesView.From(list.RootElement).NotShown);
+        Assert.False(RagRulesView.From(none.RootElement).HasLoss);
+    }
 }

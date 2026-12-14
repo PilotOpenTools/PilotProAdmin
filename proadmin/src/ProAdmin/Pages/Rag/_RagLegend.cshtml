@@ -1,0 +1,34 @@
+@model ProAdmin.Pages.Rag.IndexModel
+@using ProAdmin.Rag
+<div class="legend" id="rag-legend">
+    @if (Model.Status is { } status)
+    {
+        var counts = status.Counts;
+        <span class="badge" title="EzRag @status.Version">файлов: @counts.Files</span>
+        @if (counts.Indexed > 0)
+        {
+            <span class="badge badge-active" title="Проиндексированы: найдутся поиском">готово: @counts.Indexed</span>
+        }
+        @if (counts.Pending > 0)
+        {
+            <span class="badge badge-differs" title="Загружены, но ещё не обработаны: нажмите «Индексировать новые»">ждут индексации: @counts.Pending</span>
+        }
+        @if (counts.Running > 0)
+        {
+            <span class="badge badge-running" title="Сейчас обрабатываются или стоят в очереди">в работе: @counts.Running</span>
+        }
+        @if (counts.Failed > 0)
+        {
+            <span class="badge badge-failed" title="Не удалось прочитать файл: причина в таблице">с ошибкой: @counts.Failed</span>
+        }
+        @if (Model.ModesSupported)
+        {
+            <span class="badge badge-onlypilot" title="Документы-правила модель получает в каждой сессии, без поиска">правил: @Model.Files.Count(f => f.IsRule)</span>
+        }
+        <span class="badge" title="@(status.Semantic ? $"Модель эмбеддингов: {status.EmbeddingModel}" : "Модель эмбеддингов в EzRag не задана")">поиск: @(status.Semantic ? "по словам и смыслу" : "только по словам")</span>
+        @if (!status.Vision)
+        {
+            <span class="badge badge-differs" title="Рисунки и сканы без текста останутся без описания. Модель задаётся в самом EzRag.">без модели зрения</span>
+        }
+    }
+</div>

@@ -22,17 +22,22 @@
     var to = Model.Offset + chunks.Items.Count;
 }
 <div class="page-head">
-    <div>
-        <h1>@file.Name</h1>
-        <p class="muted">
-            <span class="badge @css">@label</span>
-            @RagTexts.Kind(file.Kind) · @RagTexts.Size(file.Size)
-            @if (file.Pages > 0) {<text> · @RagTexts.Plural(file.Pages, "страница", "страницы", "страниц")</text>}
-            · @RagTexts.Plural(file.Chunks, "фрагмент", "фрагмента", "фрагментов")
-            @if (file.Parser.Length > 0) {<text> · разбор: @file.Parser</text>}
-            @if (RagTexts.Time(file.IndexedAt) is { Length: > 0 } at) {<text> · проиндексирован @at</text>}
-        </p>
+    <h1>@file.Name</h1>
+    <div class="head-actions">
+        <a class="action-link" href="/Rag">К списку файлов</a>
     </div>
+</div>
+<div class="meta-row">
+    <span class="badge @css">@label</span>
+    @if (file.Mode.Length > 0)
+    {
+        <span class="badge @(file.IsRule ? "badge-onlypilot" : "")" title="@(file.IsRule ? "Правило: модель получает документ в каждой сессии без поиска" : "Справочный документ: модель находит его поиском")">@(file.IsRule ? "правило" : "справочный")</span>
+    }
+    <span>@RagTexts.Kind(file.Kind) · @RagTexts.Size(file.Size)</span>
+    @if (file.Pages > 0) {<span>@RagTexts.Plural(file.Pages, "страница", "страницы", "страниц")</span>}
+    <span>@RagTexts.Plural(file.Chunks, "фрагмент", "фрагмента", "фрагментов")</span>
+    @if (file.Parser.Length > 0) {<span>разбор: @file.Parser</span>}
+    @if (RagTexts.Time(file.IndexedAt) is { Length: > 0 } at) {<span>проиндексирован @at</span>}
 </div>
 @if (file.Error.Length > 0)
 {
@@ -40,57 +45,53 @@
 }
 @if (file.Warnings.Count > 0)
 {
-    <section class="card">
-        <h2>Примечания</h2>
-        <ul class="checklist">
-            @foreach (var warning in file.Warnings)
-            {
-                <li class="lvl-warn">@RagTexts.Warning(warning)</li>
-            }
-        </ul>
-    </section>
-}
-<section class="card">
-    <h2>Что проиндексировано <span class="muted small">@(chunks.Total == 0 ? "фрагментов нет" : $"{from}-{to} из {chunks.Total}")</span></h2>
-    <p class="muted small">Фрагменты в том виде, в каком их находит поиск и читает ассистент. Длинный текст сокращён.</p>
-    @if (chunks.Items.Count == 0)
-    {
-        <p class="muted">@(file.Status == "indexed" ? "У файла нет фрагментов." : "Файл ещё не проиндексирован.")</p>
-    }
-    <ol class="rag-hits">
-        @foreach (var chunk in chunks.Items)
+    <h2 class="mig-h">Примечания</h2>
+    <ul class="checklist">
+        @foreach (var warning in file.Warnings)
         {
-            <li class="rag-hit">
-                <div class="rag-hit-head">
-                    <span class="badge">@RagTexts.Kind(chunk.Kind)</span>
-                    @if (RagTexts.Pages(chunk.PageFrom, chunk.PageTo) is { Length: > 0 } pages)
-                    {
-                        <span class="muted">@pages</span>
-                    }
-                    @if (chunk.Heading.Length > 0)
-                    {
-                        <span class="muted small">@chunk.Heading</span>
-                    }
-                </div>
-                <pre class="rag-text">@chunk.Text@(chunk.Truncated ? " …" : "")</pre>
-                @if (chunk.HasImage)
-                {
-                    <a href="/Rag?handler=Image&amp;chunk=@chunk.Id" target="_blank" rel="noreferrer"><img class="rag-thumb" loading="lazy" src="/Rag?handler=Image&amp;chunk=@chunk.Id" alt="Картинка к фрагменту" /></a>
-                }
-            </li>
+            <li class="lvl-warn">@RagTexts.Warning(warning)</li>
         }
-    </ol>
-    @if (Model.Offset > 0 || to < chunks.Total)
-    {
-        <div class="btn-row rag-pager">
-            @if (Model.Offset > 0)
+    </ul>
+}
+<h2 class="mig-h">Что проиндексировано <span class="muted small">@(chunks.Total == 0 ? "фрагментов нет" : $"{from}-{to} из {chunks.Total}")</span></h2>
+<p class="muted small">Фрагменты в том виде, в каком их находит поиск и читает ассистент. Длинный текст сокращён.</p>
+@if (chunks.Items.Count == 0)
+{
+    <div class="empty"><p>@(file.Status == "indexed" ? "У файла нет фрагментов." : "Файл ещё не проиндексирован.")</p></div>
+}
+@foreach (var chunk in chunks.Items)
+{
+    <section class="cs-repo">
+        <div class="cs-repo-head">
+            <span class="badge">@RagTexts.Kind(chunk.Kind)</span>
+            @if (RagTexts.Pages(chunk.PageFrom, chunk.PageTo) is { Length: > 0 } pages)
             {
-                <a class="btn" href="/Rag/File/@file.Id?offset=@Math.Max(0, Model.Offset - ProAdmin.Pages.Rag.FileModel.PageSize)">← Назад</a>
+                <span class="muted small">@pages</span>
             }
-            @if (to < chunks.Total)
+            @if (chunk.Heading.Length > 0)
             {
-                <a class="btn" href="/Rag/File/@file.Id?offset=@to">Дальше →</a>
+                <span class="muted small">@chunk.Heading</span>
             }
         </div>
-    }
-</section>
+        <div class="cs-file">
+            <pre class="cs-snippet rag-text">@chunk.Text@(chunk.Truncated ? " …" : "")</pre>
+            @if (chunk.HasImage)
+            {
+                <a href="/Rag?handler=Image&amp;chunk=@chunk.Id" target="_blank" rel="noreferrer"><img class="rag-thumb" loading="lazy" src="/Rag?handler=Image&amp;chunk=@chunk.Id" alt="Картинка к фрагменту" /></a>
+            }
+        </div>
+    </section>
+}
+@if (Model.Offset > 0 || to < chunks.Total)
+{
+    <div class="rag-pager">
+        @if (Model.Offset > 0)
+        {
+            <a class="btn" href="/Rag/File/@file.Id?offset=@Math.Max(0, Model.Offset - ProAdmin.Pages.Rag.FileModel.PageSize)">← Назад</a>
+        }
+        @if (to < chunks.Total)
+        {
+            <a class="btn" href="/Rag/File/@file.Id?offset=@to">Дальше →</a>
+        }
+    </div>
+}

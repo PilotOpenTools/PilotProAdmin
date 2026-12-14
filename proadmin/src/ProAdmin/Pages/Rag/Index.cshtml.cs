@@ -26,6 +26,15 @@ public class IndexModel(RagClient rag) : AppPageModel
     public RagStatus? Status { get; private set; }
     public List<RagFile> Files { get; private set; } = [];
 
+    /// <summary>Правила, которые EzRag отдаёт моделям; null - сервис старой версии режимов документов не знает.</summary>
+    public RagRulesView? Rules { get; private set; }
+
+    public bool ModesSupported => Rules is not null;
+
+    /// <summary>Файлы по папкам первого уровня: так таблица читается как каталог модулей. Файлы без папки идут первой группой.</summary>
+    public IEnumerable<IGrouping<string, RagFile>> Folders =>
+        Files.GroupBy(f => f.Name.Contains('/') ? f.Name[..f.Name.IndexOf('/')] : "").OrderBy(g => g.Key.Length > 0).ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase);
+
     /// <summary>Настройки моделей EzRag; null - сервис старой версии их не отдаёт.</summary>
     public RagSettingsView? Settings { get; private set; }
 
@@ -152,6 +161,29 @@ public class IndexModel(RagClient rag) : AppPageModel
         return RedirectToPage(null, null, null, "files");
     }
 
+    /// <summary>Режим документов: <c>rule</c> - правило для модели в каждой сессии, <c>reference</c> - справочник для поиска.</summary>
+    public async Task<IActionResult> OnPostModeAsync(string? mode, List<long>? ids, CancellationToken ct)
+    {
+        if (!RagModes.IsKnown(mode))
+            return Fail("Неизвестный режим документа.");
+        if (ids is not { Count: > 0 })
+            return Fail("Не выбраны файлы.");
+        try
+        {
+            var changed = await rag.SetModeAsync(ids, mode!, ct);
+            TempData["Flash"] = changed == 0
+                ? "Режим не изменился."
+                : mode == RagModes.Rule
+                    ? $"Правилами стали: {RagTexts.Plural(changed, "файл", "файла", "файлов")}. Модель получает их в каждой сессии."
+                    : $"Справочными стали: {RagTexts.Plural(changed, "файл", "файла", "файлов")}. Их находит поиск.";
+        }
+        catch (RagServiceException ex)
+        {
+            TempData["FlashError"] = ex.Message;
+        }
+        return RedirectToPage(null, null, null, "files");
+    }
+
     public async Task<IActionResult> OnPostCancelAsync(CancellationToken ct)
     {
         try
@@ -173,7 +205,7 @@ public class IndexModel(RagClient rag) : AppPageModel
         try
         {
             var deleted = await rag.DeleteAsync(ids, ct);
-            TempData["Flash"] = $"Удалено из библиотеки: {RagTexts.Plural(deleted, "файл", "файла", "файлов")}.";
+            TempData["Flash"] = $"Удалено из базы знаний: {RagTexts.Plural(deleted, "файл", "файла", "файлов")}.";
         }
         catch (RagServiceException ex)
         {
@@ -218,6 +250,14 @@ public class IndexModel(RagClient rag) : AppPageModel
         {
             Status = await rag.GetStatusAsync(ct);
             Files = (await rag.ListFilesAsync(ct)).OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            try
+            {
+                Rules = await rag.GetRulesAsync(ct);
+            }
+            catch (RagServiceException)
+            {
+                // Правила - дополнение: без них страница показывает файлы без режимов.
+            }
             return true;
         }
         catch (RagServiceException ex)

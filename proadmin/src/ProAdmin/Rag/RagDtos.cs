@@ -4,6 +4,15 @@ namespace ProAdmin.Rag;
 
 // Ответы EzRag: JSON в snake_case. Поля, которых нет в более старой версии сервиса, остаются пустыми.
 
+/// <summary>Режимы документа в EzRag: правило (всегда у модели) и справочник (находится поиском).</summary>
+public static class RagModes
+{
+    public const string Rule = "rule";
+    public const string Reference = "reference";
+
+    public static bool IsKnown(string? mode) => mode is Rule or Reference;
+}
+
 public sealed record RagCounts(int Files, int Indexed, int Pending, int Running, int Failed, int Chunks);
 
 public sealed record RagCapabilities(bool Docling, bool Libreoffice, bool Tesseract, bool DwgConverter);
@@ -66,6 +75,14 @@ public sealed class RagFile
     public int Figures { get; set; }
     public double AddedAt { get; set; }
     public double? IndexedAt { get; set; }
+
+    /// <summary>
+    /// <c>rule</c> - правило: EzRag отдаёт его модели в каждой сессии без поиска; <c>reference</c> - справочный документ, его находит поиск.
+    /// Пусто у EzRag, который режимов ещё не знает.
+    /// </summary>
+    public string Mode { get; set; } = "";
+
+    public bool IsRule => Mode == RagModes.Rule;
 
     public bool IsBusy => Status is "queued" or "working";
 
@@ -138,3 +155,27 @@ public sealed record RagSettingsView(
 
 /// <summary>Итог загрузки одного файла.</summary>
 public sealed record RagUploadResult(long Id, string Name, bool Replaced);
+
+/// <summary>
+/// Что EzRag отдаёт моделям как правила (GET /api/rules): число правил, их объём и сколько не поместилось.
+/// Поля нового сервиса читаются мягко: чего нет, то остаётся нулём.
+/// </summary>
+public sealed record RagRulesView(int Count, int Chars, bool Truncated, int NotShown)
+{
+    public static RagRulesView From(JsonElement root)
+    {
+        static int Number(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) ? v.ValueKind switch
+            {
+                JsonValueKind.Number when v.TryGetInt32(out var n) => n,
+                JsonValueKind.Array => v.GetArrayLength(),
+                _ => 0,
+            } : 0;
+        var notShown = Number(root, "not_shown");
+        var truncated = root.TryGetProperty("truncated", out var t) && t.ValueKind == JsonValueKind.True;
+        return new RagRulesView(Number(root, "count"), Number(root, "chars"), truncated, notShown);
+    }
+
+    /// <summary>Часть правил модель не получит: они не поместились в отведённый объём.</summary>
+    public bool HasLoss => Truncated || NotShown > 0;
+}

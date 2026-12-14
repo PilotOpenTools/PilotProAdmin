@@ -19,7 +19,8 @@ public sealed class FakeEzRag : IAsyncDisposable
 {
     public const string Key = "fake-ezrag-key";
 
-    public sealed record File(long Id, string Name, byte[] Content, string Status = "uploaded");
+    public sealed record File(long Id, string Name, byte[] Content, string Status = "uploaded", string Mode = "reference",
+        string Error = "", string Kind = "text", int Pages = 0, long? Size = null);
 
     private readonly WebApplication _app;
     private long _nextId = 1;
@@ -29,6 +30,15 @@ public sealed class FakeEzRag : IAsyncDisposable
     public List<File> Files { get; } = [];
     public string CurrentKey { get; private set; } = Key;
     public bool KeyFromEnvironment { get; set; }
+
+    /// <summary>EzRag с режимами документов (правило и справочный): без них /api/rules отвечает 404, а в списке файлов нет поля mode.</summary>
+    public bool ModesSupported { get; set; }
+
+    /// <summary>Сколько правил не поместилось в то, что EzRag отдаёт моделям.</summary>
+    public int RulesNotShown { get; set; }
+
+    /// <summary>Подключены ли к EzRag Docling, поиск по смыслу и модель зрения (по умолчанию нет: страница предупреждает).</summary>
+    public bool FullSetup { get; set; }
 
     /// <summary>Тип, который сервер вернёт для /api/chunks/{id}/image.</summary>
     public string ImageMime { get; set; } = "image/png";
@@ -80,15 +90,38 @@ public sealed class FakeEzRag : IAsyncDisposable
                 pending = files.Count(f => f.Status == "uploaded"),
                 busy = false,
                 working = Array.Empty<object>(),
-                semantic = false,
+                semantic = FullSetup,
                 embedding_model = "",
-                vision = false,
-                capabilities = new { docling = false, libreoffice = true, tesseract = true, dwg_converter = false },
+                vision = FullSetup,
+                capabilities = new { docling = FullSetup, libreoffice = true, tesseract = true, dwg_converter = false },
                 auto_index = false,
                 max_upload_mb = 600,
             };
         });
         app.MapGet("/api/files", () => Files.Select(Dto));
+        app.MapGet("/api/rules", () => ModesSupported
+            ? Results.Json(new
+            {
+                version = 1,
+                count = Files.Count(f => f.Mode == "rule"),
+                truncated = RulesNotShown > 0,
+                chars = Files.Where(f => f.Mode == "rule").Sum(f => f.Content.Length),
+                not_shown = RulesNotShown,
+            })
+            : Results.Json(new { detail = "Not Found" }, statusCode: 404));
+        app.MapPost("/api/files/mode", (JsonElement body) =>
+        {
+            var ids = body.GetProperty("ids").EnumerateArray().Select(x => x.GetInt64()).ToHashSet();
+            var mode = body.GetProperty("mode").GetString() ?? "";
+            var changed = 0;
+            for (var n = 0; n < Files.Count; n++)
+            {
+                if (!ids.Contains(Files[n].Id) || Files[n].Mode == mode) continue;
+                Files[n] = Files[n] with { Mode = mode };
+                changed++;
+            }
+            return new { ok = true, changed };
+        });
         app.MapGet("/api/settings", () => new
         {
             auto_index = false,
@@ -109,7 +142,7 @@ public sealed class FakeEzRag : IAsyncDisposable
                 using var copy = new MemoryStream();
                 await stream.CopyToAsync(copy);
                 var existing = Files.FindIndex(f => f.Name == name);
-                var file = new File(existing >= 0 ? Files[existing].Id : _nextId++, name, copy.ToArray());
+                var file = new File(existing >= 0 ? Files[existing].Id : _nextId++, name, copy.ToArray(), Mode: form["mode"].FirstOrDefault() ?? "reference");
                 if (existing >= 0) Files[existing] = file; else Files.Add(file);
                 results.Add(new { ok = true, id = file.Id, name, replaced = existing >= 0 });
             }
@@ -157,11 +190,20 @@ public sealed class FakeEzRag : IAsyncDisposable
         app.MapGet("/api/chunks/{id:long}/image", (long id) => Results.Bytes([0x89, 0x50, 0x4E, 0x47], ImageMime));
     }
 
-    private static object Dto(File f) => new
+    private object Dto(File f) => ModesSupported ? WithMode(Plain(f), f.Mode) : Plain(f);
+
+    private static Dictionary<string, object?> WithMode(Dictionary<string, object?> dto, string mode)
     {
-        id = f.Id, name = f.Name, ext = Path.GetExtension(f.Name), kind = "text", size = f.Content.Length, status = f.Status, stage = "", error = "",
-        warnings = f.Status == "indexed" ? new object[] { new { code = "no_embeddings", text = "x", args = new { } }, new { code = "simple_pdf", text = "x", args = new { } } } : [],
-        parser = "plain", pages = 0, chunks = f.Status == "indexed" ? 1 : 0, figures = 0, added_at = 1_800_000_000.0, indexed_at = (double?)null,
+        dto["mode"] = mode;
+        return dto;
+    }
+
+    private static Dictionary<string, object?> Plain(File f) => new()
+    {
+        ["id"] = f.Id, ["name"] = f.Name, ["ext"] = Path.GetExtension(f.Name), ["kind"] = f.Kind, ["size"] = f.Size ?? f.Content.Length,
+        ["status"] = f.Status, ["stage"] = "", ["error"] = f.Error,
+        ["warnings"] = f.Status == "indexed" ? new object[] { new { code = "no_embeddings", text = "x", args = new { } }, new { code = "simple_pdf", text = "x", args = new { } } } : [],
+        ["parser"] = "plain", ["pages"] = f.Pages, ["chunks"] = f.Status == "indexed" ? 1 : 0, ["figures"] = 0, ["added_at"] = 1_800_000_000.0, ["indexed_at"] = null,
     };
 
     public async ValueTask DisposeAsync()
