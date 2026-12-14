@@ -134,6 +134,15 @@ public static partial class RagTexts
             : "";
 
     /// <summary>«1 файл, 2 файла, 5 файлов».</summary>
+    /// <summary>Имена файлов для предупреждения: « (a, b, c и ещё 2)», пустая строка, если имён нет.</summary>
+    public static string NameList(IReadOnlyList<string> names, int total, int show = 3)
+    {
+        if (names.Count == 0) return "";
+        var shown = string.Join(", ", names.Take(show));
+        var more = total - Math.Min(show, names.Count);
+        return more > 0 ? $" ({shown} и ещё {more})" : $" ({shown})";
+    }
+
     public static string Plural(long n, string one, string few, string many)
     {
         var mod100 = n % 100;
