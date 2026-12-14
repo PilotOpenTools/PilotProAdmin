@@ -264,8 +264,25 @@ public sealed class RagClientTests : IAsyncLifetime
         using var list = System.Text.Json.JsonDocument.Parse("{\"count\":2,\"not_shown\":[\"a.md\",\"b.md\"]}");
         using var none = System.Text.Json.JsonDocument.Parse("{}");
 
-        Assert.Equal(new RagRulesView(2, 900, false, 3), RagRulesView.From(number.RootElement));
-        Assert.Equal(2, RagRulesView.From(list.RootElement).NotShown);
+        var counted = RagRulesView.From(number.RootElement);
+        Assert.Equal((2, 900, false, 3), (counted.Count, counted.Chars, counted.Truncated, counted.NotShown));
+        Assert.Empty(counted.NotShownNames);
+        var named = RagRulesView.From(list.RootElement);
+        Assert.Equal(2, named.NotShown);
+        Assert.Equal(["a.md", "b.md"], named.NotShownNames);
+        Assert.Equal(0, named.NotIndexed);
         Assert.False(RagRulesView.From(none.RootElement).HasLoss);
+    }
+
+    [Fact]
+    public void RulesViewReadsFilesThatAreNotIndexedYet()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("{\"count\":0,\"not_indexed\":[\"Регламенты/правило.txt\"],\"not_shown\":[]}");
+
+        var rules = RagRulesView.From(doc.RootElement);
+
+        Assert.Equal(1, rules.NotIndexed);
+        Assert.Equal(["Регламенты/правило.txt"], rules.NotIndexedNames);
+        Assert.False(rules.HasLoss);
     }
 }

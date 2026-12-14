@@ -157,23 +157,37 @@ public sealed record RagSettingsView(
 public sealed record RagUploadResult(long Id, string Name, bool Replaced);
 
 /// <summary>
-/// Что EzRag отдаёт моделям как правила (GET /api/rules): число правил, их объём и сколько не поместилось.
-/// Поля нового сервиса читаются мягко: чего нет, то остаётся нулём.
+/// Что EzRag отдаёт моделям как правила (GET /api/rules): число правил, их объём, что не поместилось и что ещё не проиндексировано.
+/// Поля читаются мягко: чего нет, то остаётся нулём. Списки <c>not_shown</c> и <c>not_indexed</c> приходят именами файлов,
+/// число вместо списка тоже понимается (тогда имён нет).
 /// </summary>
-public sealed record RagRulesView(int Count, int Chars, bool Truncated, int NotShown)
+public sealed record RagRulesView(
+    int Count, int Chars, bool Truncated,
+    int NotShown, IReadOnlyList<string> NotShownNames,
+    int NotIndexed, IReadOnlyList<string> NotIndexedNames)
 {
     public static RagRulesView From(JsonElement root)
     {
         static int Number(JsonElement e, string name) =>
-            e.TryGetProperty(name, out var v) ? v.ValueKind switch
+            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : 0;
+
+        static (int Count, IReadOnlyList<string> Names) Listed(JsonElement e, string name)
+        {
+            if (!e.TryGetProperty(name, out var v)) return (0, []);
+            return v.ValueKind switch
             {
-                JsonValueKind.Number when v.TryGetInt32(out var n) => n,
-                JsonValueKind.Array => v.GetArrayLength(),
-                _ => 0,
-            } : 0;
-        var notShown = Number(root, "not_shown");
+                JsonValueKind.Number when v.TryGetInt32(out var n) => (n, []),
+                JsonValueKind.Array => (v.GetArrayLength(),
+                    v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList()),
+                _ => (0, []),
+            };
+        }
+
+        var notShown = Listed(root, "not_shown");
+        var notIndexed = Listed(root, "not_indexed");
         var truncated = root.TryGetProperty("truncated", out var t) && t.ValueKind == JsonValueKind.True;
-        return new RagRulesView(Number(root, "count"), Number(root, "chars"), truncated, notShown);
+        return new RagRulesView(Number(root, "count"), Number(root, "chars"), truncated,
+            notShown.Count, notShown.Names, notIndexed.Count, notIndexed.Names);
     }
 
     /// <summary>Часть правил модель не получит: они не поместились в отведённый объём.</summary>

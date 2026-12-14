@@ -106,7 +106,8 @@ public sealed class FakeEzRag : IAsyncDisposable
                 count = Files.Count(f => f.Mode == "rule"),
                 truncated = RulesNotShown > 0,
                 chars = Files.Where(f => f.Mode == "rule").Sum(f => f.Content.Length),
-                not_shown = RulesNotShown,
+                not_shown = Enumerable.Range(1, RulesNotShown).Select(n => $"не-поместилось-{n}.md").ToArray(),
+                not_indexed = Files.Where(f => f.Mode == "rule" && f.Status != "indexed").Select(f => f.Name).ToArray(),
             })
             : Results.Json(new { detail = "Not Found" }, statusCode: 404));
         app.MapPost("/api/files/mode", (JsonElement body) =>

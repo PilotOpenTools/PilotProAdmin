@@ -439,6 +439,23 @@ public sealed partial class PagesTests
         var html = await Text(await RagAdmin().GetAsync("/Rag"));
         Assert.Contains("Не все правила попадают к модели", html);
         Assert.Contains("не поместилось 2 документа", html);
+        Assert.Contains("не-поместилось-1.md, не-поместилось-2.md", html);
+    }
+
+    [Fact]
+    public async Task RulesThatAreNotIndexedYetAreCalledOutForAdminsAndViewers()
+    {
+        await using var rag = await RagFixture.StartAsync(this);
+        rag.Server.ModesSupported = true;
+        rag.Server.Files.Add(new FakeEzRag.File(1, "Регламенты/<правило>.txt", [1], "uploaded", "rule"));
+
+        var admin = await Text(await RagAdmin().GetAsync("/Rag"));
+        Assert.Contains("не проиндексированы: 1 документ (Регламенты/<правило>.txt)", admin);
+        Assert.DoesNotContain("<правило>", await (await RagAdmin().GetAsync("/Rag")).Content.ReadAsStringAsync());
+        Assert.Contains("Запустите индексацию", admin);
+        var viewer = await Text(await RagViewer().GetAsync("/Rag"));
+        Assert.Contains("не проиндексированы: 1 документ", viewer);
+        Assert.DoesNotContain("Запустите индексацию", viewer);
     }
 
     [Fact]

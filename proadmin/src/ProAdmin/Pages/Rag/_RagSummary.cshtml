@@ -33,7 +33,14 @@
         @if (rules is { HasLoss: true })
         {
             <div class="alert alert-warn">
-                Не все правила попадают к модели@(rules.NotShown > 0 ? $": не поместилось {RagTexts.Plural(rules.NotShown, "документ", "документа", "документов")}" : ""). Сократите правила или переведите часть документов в справочные.
+                Не все правила попадают к модели@(rules.NotShown > 0 ? $": не поместилось {RagTexts.Plural(rules.NotShown, "документ", "документа", "документов")}{RagTexts.NameList(rules.NotShownNames, rules.NotShown)}" : ""). Сократите правила или переведите часть документов в справочные.
+            </div>
+        }
+        @if (rules is { NotIndexed: > 0 })
+        {
+            <div class="alert alert-warn">
+                Пока модель не видит правила, которые ещё не проиндексированы: @RagTexts.Plural(rules.NotIndexed, "документ", "документа", "документов")@RagTexts.NameList(rules.NotIndexedNames, rules.NotIndexed).
+                @if (Model.IsAdmin) {<text>Запустите индексацию.</text>}
             </div>
         }
         @if (Model.IsAdmin)
