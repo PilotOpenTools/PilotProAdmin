@@ -17,7 +17,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.version.outputs.value }}
     steps:
@@ -37,8 +37,28 @@ jobs:
               throw "Tag must be v$version."
           }
           "value=$version" >> $env:GITHUB_OUTPUT
-      - run: dotnet test proadmin/PilotProAdmin.sln -c Release --nologo
-      - run: dotnet test proadmin/migration/PilotMigration.sln -c Release --nologo
+      - name: Test PilotProAdmin with coverage
+        run: dotnet test proadmin/PilotProAdmin.sln -c Release --nologo --collect:"XPlat Code Coverage" --results-directory "${{ runner.temp }}/coverage/proadmin"
+      - name: Test PilotMigration with coverage
+        run: dotnet test proadmin/migration/PilotMigration.sln -c Release --nologo --collect:"XPlat Code Coverage" --results-directory "${{ runner.temp }}/coverage/migration"
+      - name: Restore tools
+        run: dotnet tool restore
+      - name: Coverage report
+        shell: pwsh
+        run: |
+          $coverageRoot = Join-Path $env:RUNNER_TEMP 'coverage'
+          dotnet reportgenerator "-reports:$coverageRoot/proadmin/**/coverage.cobertura.xml" "-targetdir:$coverageRoot/report/PilotProAdmin" "-reporttypes:Html;TextSummary;Cobertura"
+          dotnet reportgenerator "-reports:$coverageRoot/migration/**/coverage.cobertura.xml" "-targetdir:$coverageRoot/report/PilotMigration" "-reporttypes:Html;TextSummary;Cobertura"
+          foreach ($name in 'PilotProAdmin', 'PilotMigration') {
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "### $name coverage"
+            Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value (Get-Content "$coverageRoot/report/$name/Summary.txt" -Raw)
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-report
+          path: ${{ runner.temp }}/coverage/report/
+          if-no-files-found: error
+          compression-level: 0
       - name: Check release restore
         shell: pwsh
         run: ./stack/build/selftest/release-restore-selftest.ps1
